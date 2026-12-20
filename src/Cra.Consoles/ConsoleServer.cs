@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Cra.Core;
 
 namespace Cra.Consoles;
@@ -20,6 +22,17 @@ public static class ConsoleWire
 
     /// <summary>One server per user. CRA_PIPE gives tests a server of their own.</summary>
     public static string PipeName => Environment.GetEnvironmentVariable("CRA_PIPE") is { Length: > 0 } name ? name : $"cra-consoles-{Environment.UserName}";
+
+    /// <summary>
+    /// Who owns the pipe and may open it: administrators when running as one, otherwise only this user. Windows' own
+    /// choice of owner won't do, because Git Bash changes it for every program it starts. Those programs would be turned
+    /// away, and a server they started as administrator would be open to programs that aren't.
+    /// </summary>
+    internal static SecurityIdentifier Keeper()
+    {
+        using var me = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator) ? new(WellKnownSidType.BuiltinAdministratorsSid, null) : me.User!;
+    }
 
     public static byte[] Pack(params string[] parts)
     {
@@ -62,8 +75,15 @@ public sealed class ConsoleServer : IDisposable
         catch (UnauthorizedAccessException) { throw new IOException("A console server is already running."); }
     }
 
-    NamedPipeServerStream Open(bool first) => new(_pipe, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
-        PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly | (first ? PipeOptions.FirstPipeInstance : 0));
+    NamedPipeServerStream Open(bool first)
+    {
+        var keeper = ConsoleWire.Keeper();
+        var security = new PipeSecurity();
+        security.SetOwner(keeper);
+        security.AddAccessRule(new PipeAccessRule(keeper, PipeAccessRights.FullControl, AccessControlType.Allow));
+        return NamedPipeServerStreamAcl.Create(_pipe, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : 0), 0, 0, security);
+    }
 
     public async Task RunAsync(CancellationToken stop)
     {
@@ -170,13 +190,16 @@ public sealed class ConsoleServer : IDisposable
         if (commandLine.Length == 0) commandLine = DefaultShell();
         lock (_starting)
         {
-            if (_consoles.ContainsKey(name)) return (ConsoleWire.Failed, $"There is already a console called \"{name}\".");
-            if (_consoles.Count >= MaxConsoles) return (ConsoleWire.Failed, $"There are already {MaxConsoles} consoles. Close one first.");
+            // One whose program has ended is only kept so that its last words can be read.
+            var old = Find(name);
+            if (old is { Ended: false }) return (ConsoleWire.Failed, $"There is already a console called \"{name}\". \"cra watch {name}\" shows it.");
+            if (old is null && _consoles.Count >= MaxConsoles) return (ConsoleWire.Failed, $"There are already {MaxConsoles} consoles. Close one first.");
             try { _consoles[name] = new ConsoleSession(name, commandLine, folder.Length > 0 ? folder : null, width, height); }
             catch (Exception e) when (e is Win32Exception or COMException) { return (ConsoleWire.Failed, $"Couldn't start {commandLine}: {e.Message}"); }
+            old?.Dispose();
+            Log?.Invoke($"{name}: started {commandLine}");
+            return (ConsoleWire.Ok, old is null ? $"Started \"{name}\"." : $"Started \"{name}\" afresh. The last one had ended.");
         }
-        Log?.Invoke($"{name}: started {commandLine}");
-        return (ConsoleWire.Ok, $"Started \"{name}\".");
     }
 
     async Task WatchAsync(Stream pipe, ConsoleSession console, int width, int height, CancellationToken stop)

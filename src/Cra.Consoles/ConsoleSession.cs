@@ -205,9 +205,10 @@ public sealed class ConsoleSession : IDisposable
     }
 
     // The tab's title says who typed last, so nothing a command types goes unseen even if the program doesn't echo it.
+    // A tab shows about 25 letters of it, so what matters comes first.
     void Announce()
     {
-        string title = _held ? $"{Name}: HELD, commands can't type" : _lastCommand is null ? $"{Name}: {_screen.Title}" : $"{Name}: last typed by a command: {_lastCommand}";
+        string title = _held ? $"{Name}: Claude can't type" : _lastCommand is null ? $"{Name}: {_screen.Title}" : $"{Name}: Claude typed {_lastCommand}";
         byte[] bytes = Encoding.UTF8.GetBytes($"\x1b]2;{title}\x07");
         foreach (var w in _watchers) w.Send(bytes);
     }

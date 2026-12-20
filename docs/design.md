@@ -27,7 +27,8 @@ program running. A PowerShell command that works silently looks finished, so use
 match the typed command itself, which is on the screen too.
 
 **Who can reach it.** The server listens on a named pipe that Windows opens only to the same user at the same elevation, and
-never on the network. From another computer, SSH brings the login and the encryption. A person in a watch tab can hold a
+never on the network. We name who that is ourselves, because Windows' default can be changed by whatever started the program:
+Git Bash does that, and it locked its own programs out. From another computer, SSH brings the login and the encryption. A person in a watch tab can hold a
 console, and no command can undo that.
 
 ## Windows: the idea

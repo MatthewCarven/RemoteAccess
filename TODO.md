@@ -4,8 +4,8 @@
 
 - [x] `git init` here (done 2026-12-20).
 - [ ] Delete the empty `ClaudeVNC` folder next door. Something still had it open on 2026-12-20, probably this Claude session.
-- [ ] **Try the shared console by hand**: `cra start work --tab`. Type in it, press Ctrl+\ and Ctrl+], drag the tab wider. The
-  tests used a stand-in for the tab, so a real Windows Terminal hasn't been checked.
+- [x] Try the shared console by hand (done 2026-12-20, in Windows Terminal Preview): typing, Ctrl+\, Ctrl+], and Claude typing.
+- [ ] Drag a watch tab wider while something is in it. Not mentioned in the hand test.
 - [ ] **Try the windows half by hand** (`.\try.ps1`). Nobody has seen it run on a real desktop. Look for:
   - coloured borders around windows on the real screen (Windows said it turned them off; unseen so far)
   - menus and tooltips appearing in the viewer

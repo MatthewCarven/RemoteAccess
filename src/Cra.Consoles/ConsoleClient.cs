@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Security.Principal;
 using System.Text;
 using Cra.Core;
 
@@ -16,8 +17,14 @@ public static class ConsoleClient
     public static async Task<Stream> ConnectAsync(string? on, int waitMs = 500)
     {
         if (on is not null) return new SshStream(on);
-        var pipe = new NamedPipeClientStream(".", ConsoleWire.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        try { await pipe.ConnectAsync(waitMs); return pipe; }
+        var pipe = new NamedPipeClientStream(".", ConsoleWire.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        try
+        {
+            await pipe.ConnectAsync(waitMs);
+            // Anyone can make a pipe with this name, so see whose it is before saying anything to it.
+            if (!ConsoleWire.Keeper().Equals(pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier)))) throw new UnauthorizedAccessException();
+            return pipe;
+        }
         catch (TimeoutException) { await pipe.DisposeAsync(); throw new IOException("No console server is running. \"cra serve\" starts one."); }
         catch (UnauthorizedAccessException)
         {

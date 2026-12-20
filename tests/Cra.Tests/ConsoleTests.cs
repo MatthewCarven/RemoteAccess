@@ -1,7 +1,12 @@
 using System.Diagnostics;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Cra.Consoles;
 using Cra.Core;
+using Microsoft.Win32.SafeHandles;
 
 namespace Cra.Tests;
 
@@ -11,9 +16,16 @@ public sealed class ServerFixture : IDisposable
     readonly CancellationTokenSource _stop = new();
     readonly ConsoleServer _server;
     readonly Task _running;
+    readonly string _folder = Directory.CreateTempSubdirectory("cra-tests-").FullName;
+
+    /// <summary>What Windows Terminal would have been asked to open. No test may open a real tab.</summary>
+    public string Tabs => Path.Combine(_folder, "tabs.txt");
 
     public ServerFixture()
     {
+        string terminal = Path.Combine(_folder, "terminal.cmd");
+        File.WriteAllText(terminal, "@echo %*>> \"%~dp0tabs.txt\"\r\n");
+        Environment.SetEnvironmentVariable("CRA_TERMINAL", terminal);
         Environment.SetEnvironmentVariable("CRA_PIPE", $"cra-tests-{Guid.NewGuid():N}");
         Environment.SetEnvironmentVariable("CRA_LEAK", "leaked");
         _server = new ConsoleServer(ConsoleWire.PipeName);
@@ -25,12 +37,12 @@ public sealed class ServerFixture : IDisposable
         _stop.Cancel();
         _running.Wait(5000);
         _server.Dispose();
+        Directory.Delete(_folder, true);
     }
 }
 
 public sealed class ConsoleTests(ServerFixture fixture) : IClassFixture<ServerFixture>
 {
-    readonly ServerFixture _ = fixture;
     static int _names;
 
     static async Task<(byte Status, string Text)> Ask(params string[] request)
@@ -137,6 +149,82 @@ public sealed class ConsoleTests(ServerFixture fixture) : IClassFixture<ServerFi
     public void Only_one_server_can_have_the_name() => Assert.Throws<IOException>(() => new ConsoleServer(ConsoleWire.PipeName));
 
     [Fact]
+    public async Task Programs_are_let_in_whichever_shell_started_them()
+    {
+        foreach (var owner in Owners())
+        {
+            using var shell = StartedWithOwner(owner);
+            Assert.Equal(ConsoleWire.Ok, (await WindowsIdentity.RunImpersonatedAsync(shell, () => Ask("list"))).Status);
+        }
+    }
+
+    [Fact]
+    public async Task A_server_is_open_to_the_same_people_whichever_shell_started_it()
+    {
+        // As administrator that means administrators only, or the user's ordinary programs could type into its consoles.
+        var expected = Owners().Last();
+        foreach (var owner in Owners())
+        {
+            using var shell = StartedWithOwner(owner);
+            string name = $"cra-tests-{Guid.NewGuid():N}";
+            using var server = WindowsIdentity.RunImpersonated(shell, () => new ConsoleServer(name));
+            await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(5000);
+
+            var security = pipe.GetAccessControl();
+            Assert.Equal(expected, security.GetOwner(typeof(SecurityIdentifier)));
+            var rule = Assert.Single(security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<PipeAccessRule>());
+            Assert.Equal((expected, AccessControlType.Allow), (rule.IdentityReference, rule.AccessControlType));
+        }
+    }
+
+    /// <summary>
+    /// Who owns the things a program creates. Windows picks the Administrators group for an administrator, but Git Bash
+    /// changes that to the user for every program it starts. Not an administrator: there is only the user.
+    /// </summary>
+    static SecurityIdentifier[] Owners()
+    {
+        using var me = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator) ? [me.User!, new(WellKnownSidType.BuiltinAdministratorsSid, null)] : [me.User!];
+    }
+
+    static SafeAccessTokenHandle StartedWithOwner(SecurityIdentifier owner)
+    {
+        const uint Duplicate = 0x2, Query = 0x8, AllAccess = 0xF01FF;
+        byte[] sid = new byte[owner.BinaryLength];
+        owner.GetBinaryForm(sid, 0);
+        Assert.True(OpenProcessToken(Process.GetCurrentProcess().Handle, Duplicate | Query, out var mine));
+        using (mine)
+        {
+            Assert.True(DuplicateTokenEx(mine, AllAccess, 0, 2 /* impersonation level */, 2 /* impersonation token */, out var copy));
+            var pinned = GCHandle.Alloc(sid, GCHandleType.Pinned);
+            try { Assert.True(SetTokenInformation(copy, 4 /* TokenOwner */, pinned.AddrOfPinnedObject(), nint.Size), Marshal.GetLastPInvokeErrorMessage()); }
+            finally { pinned.Free(); }
+            return copy;
+        }
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(nint process, uint access, out SafeAccessTokenHandle token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(SafeAccessTokenHandle token, uint access, nint attributes, int level, int type, out SafeAccessTokenHandle copy);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(SafeAccessTokenHandle token, int what, in nint sid, int size);
+
+    [Fact]
+    public async Task A_name_can_be_used_again_once_its_program_has_ended()
+    {
+        string name = await Start("cmd.exe /c echo the first one");
+        Assert.Equal(ConsoleWire.Ok, (await Wait(name, "Exit")).Status);
+        var again = await Ask("start", name, "cmd.exe /q", "", "80", "25");
+        Assert.True(again.Status == ConsoleWire.Ok, again.Text);
+        Assert.Contains("had ended", again.Text);
+        Assert.DoesNotContain("the first one", await Run(name, "echo the second one"));
+
+        var running = await Ask("start", name, "cmd.exe /q", "", "80", "25");
+        Assert.Equal(ConsoleWire.Failed, running.Status);
+        Assert.Contains($"cra watch {name}", running.Text);
+        await Ask("close", name);
+    }
+
+    [Fact]
     public void Closing_ends_the_program()
     {
         var session = new ConsoleSession("x", "cmd.exe /q", null, 80, 25);
@@ -201,12 +289,12 @@ public sealed class ConsoleTests(ServerFixture fixture) : IClassFixture<ServerFi
         Assert.Contains("echo before anyone watched", (await Ask("typed", name)).Text);
 
         await person.Send(ConsoleWire.Hold);
-        await person.Until(p => p.Title.Contains("HELD"), "Holding");
+        await person.Until(p => p.Title.Contains("Claude can't type"), "Holding");
         var refused = await Ask("type", name, "echo sneaky\r");
         Assert.Equal(ConsoleWire.Failed, refused.Status);
         Assert.Contains("holding", refused.Text);
         await person.Send(ConsoleWire.Hold);
-        await person.Until(p => !p.Title.Contains("HELD"), "Letting go");
+        await person.Until(p => !p.Title.Contains("Claude can't type"), "Letting go");
 
         Assert.Contains("Columns:        90", await Run(name, "mode con"));
         await Wait(name, "Idle");
@@ -251,6 +339,33 @@ public sealed class ConsoleTests(ServerFixture fixture) : IClassFixture<ServerFi
         Assert.Contains("cli  100x25", (await Command(null, "list")).Output);
         Assert.Contains("set /a 6*7", (await Command(null, "typed", "cli")).Output);
         Assert.Equal(0, (await Command(null, "close", "cli")).Code);
+    }
+
+    [Fact]
+    public async Task Starting_with_a_tab_again_goes_back_to_the_same_console()
+    {
+        string[] Tabs() => File.Exists(fixture.Tabs) ? [.. File.ReadAllLines(fixture.Tabs).Where(l => l.Contains("watch back"))] : [];
+        async Task Opened(int count)
+        {
+            for (var c = Stopwatch.StartNew(); c.ElapsedMilliseconds < 10000 && Tabs().Length < count; await Task.Delay(20)) { }
+            Assert.Equal(count, Tabs().Length);
+        }
+
+        Assert.Equal(0, (await Command(null, "start", "back", "--tab", "--", "cmd.exe", "/q")).Code);
+        await Opened(1);
+        await Run("back", "echo still me");
+
+        var again = await Command(null, "start", "back", "--tab");
+        Assert.True(again.Code == 0, again.Output);
+        Assert.Contains("already open", again.Output);
+        await Opened(2);
+        Assert.Contains("still me", (await Ask("read", "back", "0")).Text);
+
+        // Asking for a program, or for no tab, means a new console was wanted.
+        Assert.Equal(1, (await Command(null, "start", "back", "--tab", "--", "cmd.exe", "/q")).Code);
+        Assert.Equal(1, (await Command(null, "start", "back")).Code);
+        Assert.Equal(2, Tabs().Length);
+        await Ask("close", "back");
     }
 
     [Fact]
@@ -308,10 +423,10 @@ public sealed class ConsoleTests(ServerFixture fixture) : IClassFixture<ServerFi
         Assert.Contains("95x22", (await Ask("read", name, "0")).Text);
 
         pty.Write("\x1c"u8);
-        await Until(() => Title().Contains("HELD"), "Holding");
+        await Until(() => Title().Contains("Claude can't type"), "Holding");
         Assert.Equal(ConsoleWire.Failed, (await Ask("type", name, "x")).Status);
         pty.Write("\x1c"u8);
-        await Until(() => !Title().Contains("HELD"), "Letting go");
+        await Until(() => !Title().Contains("Claude can't type"), "Letting go");
 
         pty.Write("\x1d"u8);
         Assert.Equal(0, await pty.Exited.WaitAsync(TimeSpan.FromSeconds(10)));

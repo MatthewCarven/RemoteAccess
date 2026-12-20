@@ -14,7 +14,7 @@ Build and test everything from PowerShell 7 with `.\check.ps1`. Add `-NoWindows`
 `cra` is at `src\Cra.Cli\bin\Release\net10.0-windows\cra.exe` after a build.
 
     cra start work                             open a shared PowerShell called "work"
-    cra start work --tab                       the same, with a Terminal tab watching it
+    cra start work --tab                       the same, with a Terminal tab watching it. Again: back to it
     cra watch work                             see it in this tab, and type in it
     cra type work "dotnet build" --enter --done    type, wait for it to finish, show the screen
     cra key work ctrl+c                        press keys
@@ -25,11 +25,13 @@ Build and test everything from PowerShell 7 with `.\check.ps1`. Add `-NoWindows`
 
 | Key | What it does |
 |---|---|
-| Ctrl+] | Leaves. The console keeps running |
-| Ctrl+\ | Holds the console: commands can't type until you press it again |
+| Ctrl+] | Leaves. The tab may close, but the console keeps running |
+| Ctrl+\ | Holds the console: you can still type, but commands can't until you press it again. They can still read |
 
-The tab's title shows the last thing a command typed. `cra typed work` lists what commands have typed, and never what a
+The tab's title shows the last thing a command typed ("Claude typed ..."), or "Claude can't type" while you hold it. `cra typed work` lists what commands have typed, and never what a
 person typed.
+
+Tabs open in Windows Terminal (`wt.exe`). Set `CRA_TERMINAL` to use another edition, such as `wtd.exe`.
 
 The first `cra start` runs a server in a minimised window called "cra: shared consoles". Closing that window ends every
 shared console.

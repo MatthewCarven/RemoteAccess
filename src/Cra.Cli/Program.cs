@@ -10,7 +10,8 @@ const string Help = """
     cra: consoles that stay open, shared between commands and people watching in a terminal tab.
 
       cra start NAME [-- PROGRAM ARGS]   open a console (PowerShell unless you say otherwise)
-            --size 120x30   --in FOLDER   --tab (also open a Windows Terminal tab watching it)
+            --size 120x30   --in FOLDER   --tab (also open a Windows Terminal tab watching it,
+            or go back to it if it is already open)
       cra watch NAME                     see it live in this tab, and type in it
       cra list                           every console and what it is doing
 
@@ -77,10 +78,20 @@ try
 catch (UsageException e) { Console.Error.WriteLine($"{e.Message} \"cra help\" explains it all."); return 2; }
 catch (Exception e) when (e is IOException or ProtocolException or System.ComponentModel.Win32Exception) { Console.Error.WriteLine(e.Message); return 1; }
 
-async Task<int> AskAsync(params string[] request)
+async Task<(byte Status, string Text)> RequestAsync(params string[] request)
 {
     await using var server = await ConsoleClient.ConnectAsync(on);
-    var (status, text) = await ConsoleClient.AskAsync(server, request);
+    return await ConsoleClient.AskAsync(server, request);
+}
+
+async Task<int> AskAsync(params string[] request)
+{
+    var (status, text) = await RequestAsync(request);
+    return Report(status, text);
+}
+
+static int Report(byte status, string text)
+{
     if (text.Length > 0) (status == ConsoleWire.Failed ? Console.Error : Console.Out).WriteLine(text);
     return status switch { ConsoleWire.Ok => 0, ConsoleWire.TimedOut => 3, _ => 1 };
 }
@@ -124,13 +135,18 @@ async Task<int> StartAsync(Arguments a)
         folder = Path.GetFullPath(folder ?? Environment.CurrentDirectory);
         await EnsureServerAsync();
     }
-    int result = await AskAsync("start", name, commandLine, folder ?? "", w, h);
+    var (status, text) = await RequestAsync("start", name, commandLine, folder ?? "", w, h);
+    // With no program asked for, "start work --tab" also means "let me back in".
+    if (status == ConsoleWire.Failed && tab && commandLine.Length == 0 && (await RequestAsync("read", name, "0")).Status == ConsoleWire.Ok)
+        (status, text) = (ConsoleWire.Ok, $"\"{name}\" is already open, so this goes back to it.");
+    int result = Report(status, text);
     if (result != 0) return result;
 
     string[] watch = [Environment.ProcessPath!, .. on is null ? Array.Empty<string>() : ["--on", on], "watch", name];
     if (tab)
     {
-        var terminal = new ProcessStartInfo("wt.exe") { UseShellExecute = false };
+        // Terminal's other editions have names of their own, such as wtd.exe for a development build.
+        var terminal = new ProcessStartInfo(Environment.GetEnvironmentVariable("CRA_TERMINAL") is { Length: > 0 } other ? other : "wt.exe") { UseShellExecute = false };
         foreach (string part in (string[])["-w", "0", "new-tab", "--title", name, .. watch]) terminal.ArgumentList.Add(part);
         Process.Start(terminal)?.Dispose();
     }

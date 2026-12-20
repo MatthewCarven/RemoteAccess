@@ -56,3 +56,29 @@ machines in general. Moved everything here from `ClaudeVNC`, renamed `Cvnc` to `
 **Not checked**
 - The watch tab in a real Windows Terminal window.
 - `--on` over real SSH. Nothing has been copied to the desktop.
+
+## 2026-12-20, evening: the shared console in a real Terminal tab
+
+Matthew tried `cra start work --tab` in Windows Terminal Preview. Typing, Ctrl+\ and Ctrl+] worked, and a line typed by Claude
+showed up in the tab with its colours.
+
+**Found and fixed**
+- Commands run from Git Bash were turned away from a server started in PowerShell. .NET's "current user only" pipe compares the
+  token's *owner*, and Git Bash changes that to the user for everything it starts. The server and client now work out for
+  themselves who the pipe belongs to. The old way would also have left a server started from Git Bash as administrator open to
+  the user's ordinary programs, on a computer with UAC on.
+- After Ctrl+], `cra start work --tab` again said the name was taken. It now goes back to the console. A name whose program has
+  ended can be used again.
+- "HELD" in the title read as if nobody could type, and "last typed by a command" was cut off in the tab. Now "Claude can't type"
+  and "Claude typed ...".
+- `CRA_TERMINAL` picks another edition of Terminal. The tests use it so that they never open a real tab.
+
+**Checked**
+- 82 unit tests. The four that cover these fixes failed on the old code.
+- By hand: a server from PowerShell with commands from Git Bash, and the other way round.
+- 70 refused connections in a row and six at a time did not stop a server.
+
+**Not checked**
+- The new titles and going back with `--tab` in a real tab: the tests used a stand-in for Terminal.
+- The pipe on a computer with UAC on. This laptop has it off, so the test reads the pipe's permissions instead.
+- `--on` over real SSH.
