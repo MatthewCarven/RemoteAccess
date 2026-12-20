@@ -1,0 +1,60 @@
+# ClaudeRemoteAccess
+
+Remote access to Windows machines, in two halves:
+
+- **Consoles** (`cra`): consoles that stay open and are shared. Claude reads and types through commands while a person
+  watches and types in an ordinary Windows Terminal tab. Works on this computer, and on others through SSH.
+- **Windows** (`cra-host`, `cra-view`): a remote desktop that sends each window's own picture, hidden parts included, so
+  moving a window or bringing it to the front costs a few bytes. View-only, and one computer only, for now.
+
+Build and test everything from PowerShell 7 with `.\check.ps1`. Add `-NoWindows` to skip the checks that open windows.
+
+## Consoles
+
+`cra` is at `src\Cra.Cli\bin\Release\net10.0-windows\cra.exe` after a build.
+
+    cra start work                             open a shared PowerShell called "work"
+    cra start work --tab                       the same, with a Terminal tab watching it
+    cra watch work                             see it in this tab, and type in it
+    cra type work "dotnet build" --enter --done    type, wait for it to finish, show the screen
+    cra key work ctrl+c                        press keys
+    cra read work --lines 200                  the screen, after 200 lines that scrolled off
+    cra close work
+
+`cra help` lists the rest. In a watch tab:
+
+| Key | What it does |
+|---|---|
+| Ctrl+] | Leaves. The console keeps running |
+| Ctrl+\ | Holds the console: commands can't type until you press it again |
+
+The tab's title shows the last thing a command typed. `cra typed work` lists what commands have typed, and never what a
+person typed.
+
+The first `cra start` runs a server in a minimised window called "cra: shared consoles". Closing that window ends every
+shared console.
+
+**Permissions.** `list`, `read`, `wait` and `typed` only look. `start`, `type`, `key` and `close` act. They are separate
+commands so that looking can be allowed without allowing typing.
+
+**On another computer**, put `--on user@computer` first. That computer needs an SSH server you can log in to with a key,
+`cra.exe` in a folder called `cra` in your home folder, and `cra serve` already running. SSH ends whatever was started in
+its session, so the server has to be started at that computer, or by a scheduled task.
+
+## Windows
+
+    .\try.ps1        shares this desktop with a viewer beside it; close the viewer to stop
+
+## What's here
+
+| Folder | What it does |
+|---|---|
+| `src/Cra.Core` | Protocols, picture coding, and the model of a terminal screen. No Windows code |
+| `src/Cra.Consoles` | Hosts consoles and serves them |
+| `src/Cra.Cli` | The `cra` command and the watch tab |
+| `src/Cra.Host`, `src/Cra.HostApp`, `src/Cra.Viewer` | Capturing, sharing and showing windows |
+| `tests/Cra.Tests` | Unit tests, and tests with real consoles that have no window |
+| `tools` | Live checks and measurements for the windows half |
+
+The designs, the legal ground and the measurements are in [docs/design.md](docs/design.md). Next steps are in
+[TODO.md](TODO.md).

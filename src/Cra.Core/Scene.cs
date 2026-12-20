@@ -1,0 +1,213 @@
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+
+namespace Cra.Core;
+
+public enum WindowState : byte { Normal, Minimised, Maximised }
+
+/// <summary>Everything about a remote window except its picture. Moving one costs a few bytes, never pixels.</summary>
+public sealed record WindowInfo(uint Id, string Title, Rect Bounds, WindowState State, uint Owner, bool Active);
+
+/// <summary>A window's newest captured picture, as the host hands it to the encoder.</summary>
+public readonly record struct Picture(byte[] Pixels, int Width, int Height);
+
+/// <summary>The host's side of the whole desktop: windows, their stacking order and their pictures.</summary>
+public sealed class SceneEncoder
+{
+    internal const int MaxWindows = 4096, MaxTitleBytes = 2048;
+    /// <summary>The most one update may unpack to: a full surface of incompressible pixels, with room for the rest.</summary>
+    internal const int MaxUpdateBytes = 300 << 20;
+
+    readonly Dictionary<uint, WindowInfo> _sent = [];
+    readonly Dictionary<uint, SurfaceEncoder> _surfaces = [];
+    readonly ByteWriter _body = new(), _picture = new();
+    uint[] _order = [];
+    Rect _desktop;
+
+    /// <summary>
+    /// The update that takes the viewer from the last scene to this one, or null if nothing changed.
+    /// <paramref name="windows"/> runs from the top of the stack down.
+    /// </summary>
+    public byte[]? Encode(IReadOnlyList<WindowInfo> windows, IReadOnlyDictionary<uint, Picture> pictures, Rect desktop = default)
+    {
+        _body.Clear();
+        bool any = false;
+
+        var order = windows.Select(w => w.Id).ToArray();
+        var present = order.ToHashSet();
+        var gone = _sent.Keys.Where(id => !present.Contains(id)).ToArray();
+        _body.VarUInt((uint)gone.Length);
+        foreach (uint id in gone)
+        {
+            _body.VarUInt(id);
+            _sent.Remove(id);
+            _surfaces.Remove(id);
+            any = true;
+        }
+
+        var changed = windows.Where(w => !_sent.TryGetValue(w.Id, out var was) || was != w).ToArray();
+        _body.VarUInt((uint)changed.Length);
+        foreach (var w in changed)
+        {
+            _body.VarUInt(w.Id);
+            _body.Byte((byte)((int)w.State | (w.Active ? 0x80 : 0)));
+            _body.VarInt(w.Bounds.X);
+            _body.VarInt(w.Bounds.Y);
+            _body.VarUInt((uint)Math.Max(0, w.Bounds.Width));
+            _body.VarUInt((uint)Math.Max(0, w.Bounds.Height));
+            _body.VarUInt(w.Owner);
+            _body.Text(Shorten(w.Title));
+            _sent[w.Id] = w;
+            any = true;
+        }
+
+        bool reordered = !order.AsSpan().SequenceEqual(_order);
+        bool resized = desktop != _desktop;
+        _body.Byte((byte)((reordered ? 1 : 0) | (resized ? 2 : 0)));
+        if (resized)
+        {
+            _body.VarInt(desktop.X);
+            _body.VarInt(desktop.Y);
+            _body.VarUInt((uint)desktop.Width);
+            _body.VarUInt((uint)desktop.Height);
+            _desktop = desktop;
+            any = true;
+        }
+        if (reordered)
+        {
+            _body.VarUInt((uint)order.Length);
+            foreach (uint id in order) _body.VarUInt(id);
+            _order = order;
+            any = true;
+        }
+
+        foreach (var (id, picture) in pictures)
+        {
+            if (!present.Contains(id)) continue;
+            if (!_surfaces.TryGetValue(id, out var encoder)) _surfaces[id] = encoder = new SurfaceEncoder();
+            _picture.Clear();
+            if (!encoder.Encode(picture.Pixels, picture.Width, picture.Height, _picture)) continue;
+            _body.VarUInt(id);
+            _body.Bytes(_picture.Written);
+            any = true;
+        }
+        return any ? Packed.Pack(_body.Written) : null;
+    }
+
+    // Cuts a title without splitting a character, so both ends agree on it.
+    static string Shorten(string title)
+    {
+        if (title.Length <= MaxTitleBytes / 4) return title;
+        int cut = MaxTitleBytes / 4;
+        return title[..(char.IsHighSurrogate(title[cut - 1]) ? cut - 1 : cut)];
+    }
+}
+
+/// <summary>The viewer's copy of the remote desktop.</summary>
+public sealed class Scene
+{
+    readonly Dictionary<uint, WindowInfo> _windows = [];
+    readonly Dictionary<uint, Surface> _surfaces = [];
+    uint[] _order = [];
+
+    /// <summary>Windows from the top of the stack down.</summary>
+    public IEnumerable<WindowInfo> Windows => _order.Select(id => _windows[id]);
+    /// <summary>The area all the host's monitors cover. Its corner isn't always 0,0.</summary>
+    public Rect Desktop { get; private set; }
+    public Surface? PictureOf(uint id) => _surfaces.GetValueOrDefault(id);
+
+    public void Apply(ReadOnlySpan<byte> update)
+    {
+        var body = new ByteReader(Packed.Unpack(update, SceneEncoder.MaxUpdateBytes));
+        for (int n = body.Count(SceneEncoder.MaxWindows); n > 0; n--)
+        {
+            uint id = body.VarUInt();
+            _windows.Remove(id);
+            _surfaces.Remove(id);
+        }
+        for (int n = body.Count(SceneEncoder.MaxWindows); n > 0; n--)
+        {
+            uint id = body.VarUInt();
+            byte flags = body.Byte();
+            if ((flags & 0x7F) > (int)WindowState.Maximised) throw new ProtocolException("Unknown window state.");
+            var bounds = new Rect(Coordinate(body.VarInt()), Coordinate(body.VarInt()), body.Count(1 << 20), body.Count(1 << 20));
+            uint owner = body.VarUInt();
+            _windows[id] = new(id, body.Text(SceneEncoder.MaxTitleBytes), bounds, (WindowState)(flags & 0x7F), owner, (flags & 0x80) != 0);
+        }
+        byte parts = body.Byte();
+        if (parts > 3) throw new ProtocolException("Unknown parts in an update.");
+        if ((parts & 2) != 0)
+            Desktop = new(Coordinate(body.VarInt()), Coordinate(body.VarInt()), body.Count(Surface.MaxSide), body.Count(Surface.MaxSide));
+        if ((parts & 1) != 0)
+        {
+            var order = new uint[body.Count(SceneEncoder.MaxWindows)];
+            for (int i = 0; i < order.Length; i++) order[i] = body.VarUInt();
+            _order = order;
+        }
+        if (_order.Length != _windows.Count || _order.Distinct().Count() != _order.Length || !_order.All(_windows.ContainsKey))
+            throw new ProtocolException("The stacking order doesn't match the windows.");
+        while (!body.AtEnd)
+        {
+            uint id = body.VarUInt();
+            if (!_windows.ContainsKey(id)) throw new ProtocolException("A picture is for a window that doesn't exist.");
+            _surfaces[id] = SurfaceDecoder.Apply(_surfaces.GetValueOrDefault(id), ref body);
+        }
+    }
+
+    static int Coordinate(int v) => v is > -(1 << 20) and < 1 << 20 ? v : throw new ProtocolException("A window is impossibly far away.");
+
+    /// <summary>Draws the desktop as it looks on the host, from pictures already held here.</summary>
+    public void Compose(Surface target, int originX, int originY, uint background = 0xFF202020)
+    {
+        MemoryMarshal.Cast<byte, uint>(target.Pixels.AsSpan()).Fill(background);
+        for (int i = _order.Length - 1; i >= 0; i--)
+        {
+            var w = _windows[_order[i]];
+            if (w.State == WindowState.Minimised || PictureOf(w.Id) is not { } s) continue;
+            var at = new Rect(w.Bounds.X - originX, w.Bounds.Y - originY, s.Width, s.Height);
+            var clip = at.Intersect(new Rect(0, 0, target.Width, target.Height));
+            for (int y = clip.Y; y < clip.Bottom; y++)
+                Blend(s.Row(clip.X - at.X, y - at.Y, clip.Width), target.Row(clip.X, y, clip.Width));
+        }
+    }
+
+    static void Blend(ReadOnlySpan<byte> source, Span<byte> target)
+    {
+        var from = MemoryMarshal.Cast<byte, uint>(source);
+        var to = MemoryMarshal.Cast<byte, uint>(target);
+        for (int i = 0; i < from.Length; i++)
+        {
+            uint s = from[i], alpha = s >> 24;
+            if (alpha == 255) { to[i] = s; continue; }
+            if (s == 0) continue;
+            uint t = to[i], keep = 255 - alpha, result = 0;
+            for (int shift = 0; shift < 32; shift += 8)
+                result |= Math.Min(255, (s >> shift & 255) + ((t >> shift & 255) * keep + 127) / 255) << shift;
+            to[i] = result;
+        }
+    }
+}
+
+/// <summary>General-purpose compression around a whole message, with a limit on how far it may unpack.</summary>
+public static class Packed
+{
+    public static byte[] Pack(ReadOnlySpan<byte> data)
+    {
+        var buffer = new byte[4 + BrotliEncoder.GetMaxCompressedLength(data.Length)];
+        BitConverter.TryWriteBytes(buffer, data.Length);
+        if (!BrotliEncoder.TryCompress(data, buffer.AsSpan(4), out int written, quality: 1, window: 22))
+            throw new InvalidOperationException("Compression failed.");
+        return buffer[..(4 + written)];
+    }
+
+    public static byte[] Unpack(ReadOnlySpan<byte> packed, int limit)
+    {
+        if (packed.Length < 4) throw new ProtocolException("The message ends too early.");
+        int length = BitConverter.ToInt32(packed);
+        if (length < 0 || length > limit) throw new ProtocolException("A message unpacks to more than is allowed.");
+        var data = new byte[length];
+        if (!BrotliDecoder.TryDecompress(packed[4..], data, out int written) || written != length)
+            throw new ProtocolException("A message doesn't unpack to its stated size.");
+        return data;
+    }
+}

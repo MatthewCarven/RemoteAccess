@@ -1,0 +1,299 @@
+using System.Runtime.InteropServices;
+using Cra.Core;
+
+namespace Cra.Tests;
+
+/// <summary>A pretend window whose picture can be changed the ways real ones change.</summary>
+sealed class FakeWindow(uint id, int width, int height, Random random)
+{
+    public Surface Picture = new(width, height);
+    public Rect Bounds = new(0, 0, width, height);
+    public WindowState State;
+    public WindowInfo Info => new(id, $"Window {id}", Bounds, State, 0, false);
+    public uint Id => id;
+
+    Span<uint> Words => MemoryMarshal.Cast<byte, uint>(Picture.Pixels.AsSpan());
+
+    public void Fill(Rect r, Func<uint> colour)
+    {
+        r = r.Intersect(new(0, 0, Picture.Width, Picture.Height));
+        for (int y = r.Y; y < r.Bottom; y++)
+            for (int x = r.X; x < r.Right; x++) Words[y * Picture.Width + x] = colour();
+    }
+
+    /// <summary>Rows of black and white marks that are all different, as lines of text are.</summary>
+    public void Text()
+    {
+        uint ink = 0xFF000000, paper = 0xFFFFFFFF;
+        Fill(new(0, 0, Picture.Width, Picture.Height), () => random.Next(4) == 0 ? ink : paper);
+    }
+
+    public void Scroll(Rect area, int rows)
+    {
+        var before = (byte[])Picture.Pixels.Clone();
+        for (int y = area.Y; y < area.Bottom; y++)
+        {
+            int from = y + rows;
+            if (from < area.Y || from >= area.Bottom) Fill(new(area.X, y, area.Width, 1), () => random.Next(4) == 0 ? 0xFF000000 : 0xFFFFFFFF);
+            else before.AsSpan(from * Picture.Stride + area.X * 4, area.Width * 4).CopyTo(Picture.Row(area.X, y, area.Width));
+        }
+    }
+
+    public Rect AnyRect() => new(random.Next(Picture.Width), random.Next(Picture.Height), random.Next(1, Picture.Width), random.Next(1, Picture.Height));
+}
+
+sealed class Link
+{
+    readonly SceneEncoder _encoder = new();
+    public readonly Scene Viewer = new();
+
+    /// <summary>Sends the windows, top first, and returns the bytes it took. Checks both ends then agree exactly.</summary>
+    public int Send(params FakeWindow[] windows)
+    {
+        var pictures = windows.ToDictionary(w => w.Id, w => new Picture(w.Picture.Pixels, w.Picture.Width, w.Picture.Height));
+        byte[]? update = _encoder.Encode([.. windows.Select(w => w.Info)], pictures);
+        if (update is not null) Viewer.Apply(update);
+        Assert.Equal(windows.Select(w => w.Info), Viewer.Windows);
+        foreach (var w in windows)
+        {
+            var got = Viewer.PictureOf(w.Id)!;
+            Assert.Equal((w.Picture.Width, w.Picture.Height), (got.Width, got.Height));
+            Assert.True(got.Pixels.AsSpan().SequenceEqual(w.Picture.Pixels), $"Window {w.Id} differs on the viewer.");
+        }
+        return update?.Length ?? 0;
+    }
+}
+
+public class CoreTests
+{
+    [Theory]
+    [InlineData(1), InlineData(2), InlineData(3), InlineData(4), InlineData(5), InlineData(6)]
+    public void Viewer_matches_host_exactly_through_random_changes(int seed)
+    {
+        var random = new Random(seed);
+        var link = new Link();
+        var windows = new List<FakeWindow>();
+        uint next = 1;
+        for (int step = 0; step < 120; step++)
+        {
+            if (windows.Count == 0 || windows.Count < 5 && random.Next(8) == 0)
+                windows.Insert(0, new(next++, random.Next(1, 400), random.Next(1, 300), random));
+            var w = windows[random.Next(windows.Count)];
+            switch (random.Next(10))
+            {
+                case 0: uint flat = (uint)random.NextInt64(1L << 32); w.Fill(w.AnyRect(), () => flat); break;
+                case 1: w.Fill(w.AnyRect(), () => (uint)random.Next() | 0xFF000000); break;              // a photo, opaque
+                case 2: w.Fill(w.AnyRect(), () => (uint)random.NextInt64(1L << 32)); break;              // any alpha at all
+                case 3: int few = random.Next(2, 300); w.Fill(w.AnyRect(), () => 0xFF000000 + (uint)random.Next(few)); break;
+                case 4: w.Text(); break;
+                case 5: w.Scroll(w.AnyRect().Intersect(new(0, 0, w.Picture.Width, w.Picture.Height)), random.Next(-90, 90)); break;
+                case 6: w.Picture = w.Picture.Resized(random.Next(1, 400), random.Next(1, 300)); break;
+                case 7: w.Bounds = new(random.Next(-500, 2000), random.Next(-500, 2000), w.Picture.Width, w.Picture.Height); break;
+                case 8: w.State = (WindowState)random.Next(3); break;
+                case 9 when windows.Count > 1:
+                    windows.Remove(w);
+                    if (random.Next(2) == 0) windows.Insert(0, w);
+                    break;
+            }
+            link.Send([.. windows]);
+        }
+    }
+
+    [Fact]
+    public void Nothing_changed_sends_nothing()
+    {
+        var w = new FakeWindow(1, 300, 200, new(1));
+        w.Text();
+        var link = new Link();
+        Assert.True(link.Send(w) > 0);
+        Assert.Equal(0, link.Send(w));
+    }
+
+    [Fact]
+    public void Moving_raising_and_minimising_cost_bytes_not_pixels()
+    {
+        var random = new Random(1);
+        FakeWindow a = new(1, 800, 600, random), b = new(2, 800, 600, random);
+        a.Text(); b.Text();
+        var link = new Link();
+        Assert.True(link.Send(a, b) > 50_000);          // the pictures themselves
+
+        a.Bounds = a.Bounds with { X = 350, Y = 120 };
+        Assert.InRange(link.Send(a, b), 1, 64);
+        Assert.InRange(link.Send(b, a), 1, 64);         // b comes to the front, and was never hidden from the viewer
+        a.State = WindowState.Minimised;
+        Assert.InRange(link.Send(b, a), 1, 64);
+        a.State = WindowState.Normal;
+        Assert.InRange(link.Send(b, a), 1, 64);
+    }
+
+    [Theory]
+    [InlineData(48), InlineData(-48), InlineData(7), InlineData(-133)]
+    public void Scrolling_sends_little_more_than_the_new_rows(int rows)
+    {
+        var w = new FakeWindow(1, 800, 600, new(1));
+        w.Text();
+        var link = new Link();
+        int whole = link.Send(w);
+        w.Scroll(new(0, 0, 800, 600), rows);
+        // Tiles are 64 rows tall, so the new rows can touch one more band of tiles than they fill.
+        double newBands = Math.Ceiling(Math.Abs(rows) / 64.0) + 1;
+        Assert.InRange(link.Send(w), 1, (int)(whole * newBands * 64 / 600 * 1.1));
+    }
+
+    [Fact]
+    public void A_small_change_costs_little()
+    {
+        var random = new Random(1);
+        var w = new FakeWindow(1, 800, 600, random);
+        w.Text();
+        var link = new Link();
+        link.Send(w);
+        w.Fill(new(300, 300, 8, 14), () => random.Next(2) == 0 ? 0xFF000000 : 0xFFFFFFFF);     // one letter
+        Assert.InRange(link.Send(w), 1, 80);
+    }
+
+    [Fact]
+    public void A_fixed_side_panel_does_not_hide_a_scroll_beside_it()
+    {
+        var w = new FakeWindow(1, 800, 600, new(1));
+        w.Text();
+        var link = new Link();
+        int whole = link.Send(w);
+        w.Scroll(new(200, 40, 580, 540), 30);
+        Assert.InRange(link.Send(w), 1, whole / 2);
+    }
+
+    [Fact]
+    public void Composing_respects_order_position_and_transparency()
+    {
+        var random = new Random(1);
+        FakeWindow top = new(1, 2, 1, random), bottom = new(2, 4, 1, random), hidden = new(3, 4, 1, random) { State = WindowState.Minimised };
+        bottom.Fill(new(0, 0, 4, 1), () => 0xFF0000FF);
+        top.Fill(new(0, 0, 1, 1), () => 0xFF00FF00);
+        top.Fill(new(1, 0, 1, 1), () => 0x80800000);       // half-transparent red, premultiplied
+        hidden.Fill(new(0, 0, 4, 1), () => 0xFFFFFFFF);
+        top.Bounds = new(1, 0, 2, 1);
+        var link = new Link();
+        link.Send(hidden, top, bottom);
+
+        var screen = new Surface(5, 1);
+        link.Viewer.Compose(screen, 0, 0, 0xFF111111);
+        Assert.Equal([0xFF0000FF, 0xFF00FF00, 0xFF80007F, 0xFF0000FF, 0xFF111111], MemoryMarshal.Cast<byte, uint>(screen.Pixels).ToArray());
+
+        link.Viewer.Compose(screen, 2, 0, 0xFF111111);      // a window half off the left edge
+        Assert.Equal([0xFF80007F, 0xFF0000FF, 0xFF111111, 0xFF111111, 0xFF111111], MemoryMarshal.Cast<byte, uint>(screen.Pixels).ToArray());
+    }
+
+    [Fact]
+    public void Damaged_updates_are_refused_and_never_crash()
+    {
+        var random = new Random(1);
+        var w = new FakeWindow(1, 200, 200, random);
+        w.Text();
+        var encoder = new SceneEncoder();
+        byte[] first = encoder.Encode([w.Info], new Dictionary<uint, Picture> { [1] = new(w.Picture.Pixels, 200, 200) })!;
+        w.Scroll(new(0, 0, 200, 200), 40);
+        w.Fill(new(50, 50, 80, 80), () => (uint)random.Next());
+        byte[] second = encoder.Encode([w.Info], new Dictionary<uint, Picture> { [1] = new(w.Picture.Pixels, 200, 200) })!;
+
+        int refused = 0;
+        for (int i = 0; i < 4000; i++)
+        {
+            byte[] body = Packed.Unpack(i % 2 == 0 ? first : second, 1 << 24);
+            int limit = i % 4 < 2 ? Math.Min(64, body.Length) : body.Length;     // half the damage goes in the headers
+            for (int n = random.Next(1, 4); n > 0; n--) body[random.Next(limit)] = (byte)random.Next(256);
+            if (i % 8 == 7) body = body[..random.Next(body.Length)];
+            var viewer = new Scene();
+            if (i % 2 == 1) viewer.Apply(first);
+            try { viewer.Apply(Packed.Pack(body)); }
+            catch (ProtocolException) { refused++; }
+        }
+        Assert.InRange(refused, 1000, 4000);
+    }
+
+    [Fact]
+    public void A_message_cannot_unpack_past_its_limit()
+    {
+        byte[] bomb = Packed.Pack(new byte[10_000_000]);
+        Assert.InRange(bomb.Length, 1, 100_000);
+        Assert.Throws<ProtocolException>(() => Packed.Unpack(bomb, 1_000_000));
+        BitConverter.TryWriteBytes(bomb, 1000);             // now it lies about its size
+        Assert.Throws<ProtocolException>(() => Packed.Unpack(bomb, 1_000_000));
+    }
+}
+
+public class WireTests
+{
+    sealed class Nothing : IDisposable { public void Dispose() { } }
+
+    static (HostServer Server, byte[] Token) Serve(Func<byte[]?> tick)
+    {
+        byte[] token = new byte[Wire.TokenBytes];
+        new Random(1).NextBytes(token);
+        var server = new HostServer(0, token, () => (tick, new Nothing()));
+        server.Listen();
+        return (server, token);
+    }
+
+    [Fact]
+    public async Task A_viewer_with_the_token_gets_the_desktop()
+    {
+        var w = new FakeWindow(1, 300, 200, new(1));
+        w.Text();
+        var encoder = new SceneEncoder();
+        int steps = 0;
+        var (server, token) = Serve(() =>
+        {
+            if (steps == 5) return null;
+            w.Bounds = w.Bounds with { X = ++steps };
+            return encoder.Encode([w.Info], new Dictionary<uint, Picture> { [1] = new(w.Picture.Pixels, 300, 200) });
+        });
+        using var stop = new CancellationTokenSource(20_000);
+        Task running = server.RunAsync(stop.Token);
+
+        var scene = new Scene();
+        int updates = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ViewerClient.RunAsync(server.Port, token, scene, _ => { if (++updates == 5) stop.Cancel(); }, stop.Token));
+        await running;
+        Assert.Equal(5, updates);
+        Assert.Equal(5, scene.Windows.Single().Bounds.X);
+        Assert.True(scene.PictureOf(1)!.Pixels.AsSpan().SequenceEqual(w.Picture.Pixels));
+    }
+
+    [Fact]
+    public async Task A_viewer_with_the_wrong_token_gets_nothing()
+    {
+        int ticks = 0;
+        var (server, token) = Serve(() => { ticks++; return null; });
+        using var stop = new CancellationTokenSource(20_000);
+        Task running = server.RunAsync(stop.Token);
+        token = (byte[])token.Clone();
+        token[^1] ^= 1;
+        await Assert.ThrowsAnyAsync<IOException>(() => ViewerClient.RunAsync(server.Port, token, new Scene(), _ => { }, stop.Token));
+        stop.Cancel();
+        await running;
+        Assert.Equal(0, ticks);
+    }
+
+    [Fact]
+    public async Task A_viewer_that_stops_answering_is_not_flooded()
+    {
+        int sent = 0;
+        var (server, token) = Serve(() => { sent++; return Packed.Pack([0, 0, 0]); });
+        using var stop = new CancellationTokenSource(20_000);
+        Task running = server.RunAsync(stop.Token);
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync(System.Net.IPAddress.Loopback, server.Port);
+        await Wire.SendAsync(client.GetStream(), (byte[])[.. "CRA\x01"u8, .. token], stop.Token);
+        for (int i = 0; i < Wire.MaxUnanswered; i++) await Wire.ReceiveAsync(client.GetStream(), 100, stop.Token);
+        await Task.Delay(300);                              // about nine more ticks' worth
+        Assert.Equal(Wire.MaxUnanswered, sent);
+        await Wire.SendAsync(client.GetStream(), ReadOnlyMemory<byte>.Empty, stop.Token);
+        await Wire.ReceiveAsync(client.GetStream(), 100, stop.Token);
+        Assert.Equal(Wire.MaxUnanswered + 1, sent);
+        stop.Cancel();
+        await running;
+    }
+}

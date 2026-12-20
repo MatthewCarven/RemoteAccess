@@ -1,0 +1,49 @@
+# TODO
+
+## Matthew's
+
+- [x] `git init` here (done 2026-12-20).
+- [ ] Delete the empty `ClaudeVNC` folder next door. Something still had it open on 2026-12-20, probably this Claude session.
+- [ ] **Try the shared console by hand**: `cra start work --tab`. Type in it, press Ctrl+\ and Ctrl+], drag the tab wider. The
+  tests used a stand-in for the tab, so a real Windows Terminal hasn't been checked.
+- [ ] **Try the windows half by hand** (`.\try.ps1`). Nobody has seen it run on a real desktop. Look for:
+  - coloured borders around windows on the real screen (Windows said it turned them off; unseen so far)
+  - menus and tooltips appearing in the viewer
+  - Chrome, video and anything drawn by the graphics card
+  - how hard the CPU works with a normal pile of windows open
+- [ ] A name without "Claude" in it, if this is ever published. The code says `Cra` throughout.
+
+## Where this is going
+
+- [ ] **Console tunnels to any Windows machine**, not just the desktop (Matthew, 2026-12-20). Until our own encryption exists, a
+  machine needs its SSH server turned on.
+
+## Next, in order
+
+1. [ ] **Consoles on the desktop.** Publish `cra` as one self-contained file (the desktop has no .NET SDK), copy it to
+   `cra`, check its hash there, and run `cra serve` from a logon task. The SSH route has only been tested with a
+   stand-in for ssh. Watch for: PowerShell as the SSH default shell may mangle binary output, and a server started without
+   administrator rights can't be reached by an SSH login that has them.
+2. [ ] **Windows from the desktop**, through an SSH tunnel to its loopback port. A tunnel was tested: 0.5 s to open, about 58 ms a
+   round trip. `cra-host` has to run in the desktop's own login, because SSH sessions can't see its screen.
+3. [ ] **Mouse and keyboard** for the windows half. Also raise, close, move and resize from the viewer.
+4. [ ] **Seamless mode**: each remote window as a real window on the viewer's desktop, with its own taskbar preview.
+5. [ ] **Hidden windows cost less**: capture covered windows less often, and let the viewer say what it is showing.
+6. [ ] **Video**: a lossy codec for tiles that change many times a second. Check its patent position first.
+7. [ ] **Our own encryption and pairing**, for machines without SSH. TLS with each end's key pinned at pairing.
+
+## Smaller: consoles
+
+- [ ] Join consoles that are already open in other tabs. Possible on paper, untested.
+- [ ] Two people watching at different sizes: the console takes the size of whichever changed last, so the other looks wrong.
+- [ ] A command to stop the server. For now, close its window.
+
+## Smaller: windows
+
+- [ ] Cursor position and shape. The mouse pointer isn't sent at all yet.
+- [ ] Windows on other virtual desktops. Capture works on a window cloaked by its own program; one cloaked by Windows is untested.
+- [ ] A cache of tiles seen before (switching browser tabs, blinking carets). Sideways scrolling.
+- [ ] Two monitors, and monitors at different scales. Untested.
+- [ ] A window that asks not to be captured should come through black. Untested.
+- [ ] Use the "which part changed" list on Windows build 26100 and later.
+- [ ] The lock screen and UAC prompts need a service. Not planned yet.

@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Cra.Cli/Cra.Cli.csproj" />
+    <Project Path="src/Cra.Consoles/Cra.Consoles.csproj" />
+    <Project Path="src/Cra.Core/Cra.Core.csproj" />
+    <Project Path="src/Cra.Host/Cra.Host.csproj" />
+    <Project Path="src/Cra.HostApp/Cra.HostApp.csproj" />
+    <Project Path="src/Cra.Viewer/Cra.Viewer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Cra.Tests/Cra.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/ByteBench/ByteBench.csproj" />
+    <Project Path="tools/HiddenWindowProbe/HiddenWindowProbe.csproj" />
+    <Project Path="tools/LiveCheck/LiveCheck.csproj" />
+  </Folder>
+</Solution>
