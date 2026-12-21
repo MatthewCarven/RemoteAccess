@@ -120,4 +120,6 @@ Matthew ran `cra start work --tab` once and got two windows, and the smaller one
   repainted those as "38;5;1". The screen model now remembers which way a colour was written. 95 unit tests, 3 new cases.
 
 **Not checked**
-- Typing in the big one while watching the small one, in real windows. The Release build doesn't have the colour fix yet.
+- Typing in the big one while watching the small one, in real windows.
+
+Release rebuilt with the colour fix. All checks passed, and two real `cra watch` of different sizes gave an error the same red.
