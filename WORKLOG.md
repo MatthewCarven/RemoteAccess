@@ -127,3 +127,7 @@ Release rebuilt with the colour fix. All checks passed, and two real `cra watch`
 Matthew tried that build in real Terminal, in two separate windows: the same command, the same error and the same red in both, and both
 have their prompt. The two windows were the same size in the screenshot, so both got the program's own output. The painted copy
 (two different sizes) with the colour fix has still only been seen in the pseudo console test, and so has typing in the big one.
+
+Then with two sizes, typing in the big window: the small one kept its prompt and showed the same letters. The red measures the same in
+both windows of the screenshot (199,85,96 and 199,85,98). Long lines are cut at the small window's right edge, as designed. That was
+the last thing about two sizes that had only been seen in a test.
