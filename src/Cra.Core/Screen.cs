@@ -6,7 +6,10 @@ namespace Cra.Core;
 [Flags]
 public enum CellStyle : byte { None = 0, Bold = 1, Dim = 2, Italic = 4, Underline = 8, Blink = 16, Inverse = 32, Hidden = 64, Struck = 128 }
 
-/// <summary>Colours are 0 for the terminal's default, 0x01000000 + n for palette entry n, or 0x02000000 + RGB.</summary>
+/// <summary>
+/// Colours are 0 for the terminal's default, 0x01000000 + n for entry n of 256, 0x02000000 + RGB, or 0x03000000 + n for one of
+/// the original 16. Those are entries 0 to 15 too, but Windows Terminal brightens only the originals when the text is bold.
+/// </summary>
 public readonly record struct Ink(uint Fore, uint Back, CellStyle Style);
 
 /// <summary>One character cell. Text is null when blank, typed spaces included, and empty in the right half of a double-width character.</summary>
@@ -370,10 +373,10 @@ public sealed class Screen
                 48 when colour is { } c => _ink with { Back = c },
                 39 => _ink with { Fore = 0 },
                 49 => _ink with { Back = 0 },
-                >= 30 and <= 37 => _ink with { Fore = 0x01000000u | (uint)(code - 30) },
-                >= 40 and <= 47 => _ink with { Back = 0x01000000u | (uint)(code - 40) },
-                >= 90 and <= 97 => _ink with { Fore = 0x01000000u | (uint)(code - 82) },
-                >= 100 and <= 107 => _ink with { Back = 0x01000000u | (uint)(code - 92) },
+                >= 30 and <= 37 => _ink with { Fore = 0x03000000u | (uint)(code - 30) },
+                >= 40 and <= 47 => _ink with { Back = 0x03000000u | (uint)(code - 40) },
+                >= 90 and <= 97 => _ink with { Fore = 0x03000000u | (uint)(code - 82) },
+                >= 100 and <= 107 => _ink with { Back = 0x03000000u | (uint)(code - 92) },
                 _ => _ink with { Style = (_ink.Style | set) & ~clear },
             };
         }
@@ -642,7 +645,9 @@ public sealed class Screen
 
         void Colour(uint c, int code)
         {
-            if (c >> 24 == 1) s.Append($";{code};5;{c & 255}");
+            uint n = c & 255;
+            if (c >> 24 == 1) s.Append($";{code};5;{n}");
+            else if (c >> 24 == 3) s.Append($";{code - 8 + (n < 8 ? n : n + 52)}");       // 30 to 37 and 90 to 97; 10 more behind the text
             else if (c >> 24 == 2) s.Append($";{code};2;{c >> 16 & 255};{c >> 8 & 255};{c & 255}");
         }
     }

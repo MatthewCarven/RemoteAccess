@@ -112,6 +112,12 @@ Matthew ran `cra start work --tab` once and got two windows, and the smaller one
 
 - Release rebuilt, all checks passed on it. The real `cra serve` with two real `cra watch`, at 120x30 and 209x52 in pseudo consoles:
   both right, the size follows the one typed in, and it grows back when the small one leaves.
+- Matthew, in real Terminal: going back with `start --tab`, two tabs in one window following its size, and two windows of
+  different sizes, typing in the small one. The big one showed the same text in its corner, broken at the same places.
+
+**Found in that screenshot, and fixed**
+- Red error text was darker in the painted copy. Terminal brightens bold text only in the original 16 colours ("31"), and we
+  repainted those as "38;5;1". The screen model now remembers which way a colour was written. 95 unit tests, 3 new cases.
 
 **Not checked**
-- Two sizes in real Terminal windows.
+- Typing in the big one while watching the small one, in real windows. The Release build doesn't have the colour fix yet.

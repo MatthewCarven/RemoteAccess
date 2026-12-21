@@ -69,7 +69,20 @@ public class ScreenTests
         Assert.Equal(new Ink(0x02010203, 0x01000009, CellStyle.Bold), s[0, 0].Ink);
         Assert.Equal(new Ink(0x02010203, 0, CellStyle.Underline), s[1, 0].Ink);
         Assert.Equal(default, s[2, 0].Ink);
-        Assert.Equal(new Ink(0x01000009, 0x0100000B, CellStyle.None), s[3, 0].Ink);
+        Assert.Equal(new Ink(0x03000009, 0x0300000B, CellStyle.None), s[3, 0].Ink);
+    }
+
+    [Theory]
+    [InlineData("\x1b[0;1;31;44m"), InlineData("\x1b[0;1;91;104m"), InlineData("\x1b[0;1;38;5;1;48;5;4m")]
+    public void Painting_writes_a_colour_the_way_the_program_did(string colour)
+    {
+        // Terminal shows bold red as bright red when it is written "31", and not when it is written "38;5;1".
+        var s = Show(10, 2, colour + "x");
+        ByteWriter whole = new(), part = new();
+        s.Paint(whole);
+        s.PaintPart(part, new PartShown(5, 2));
+        Assert.Contains(colour + "x", Encoding.UTF8.GetString(whole.Written));
+        Assert.Contains(colour + "x", Encoding.UTF8.GetString(part.Written));
     }
 
     [Fact]
@@ -95,7 +108,7 @@ public class ScreenTests
             2 => $"\x1b[{r.Next(4)}{"JK"[r.Next(2)]}",
             3 => $"\x1b[{N(6)}{"XP@LMSTb"[r.Next(8)]}",
             4 => $"\x1b[{r.Next(10)};3{r.Next(8)};4{r.Next(8)}m",
-            5 => $"\x1b[38;2;{N(255)};{N(255)};{N(255)}m",
+            5 => r.Next(2) == 0 ? $"\x1b[38;2;{N(255)};{N(255)};{N(255)}m" : $"\x1b[{"34"[r.Next(2)]}8;5;{r.Next(20)};{"39"[r.Next(2)]}{r.Next(8)}m",
             6 => "\x1b[m",
             7 => r.Next(4) == 0 ? $"\x1b[?1049{"hl"[r.Next(2)]}" : $"\x1b[?{new[] { 1, 7, 25, 1000, 1006, 2004, 9001 }[r.Next(7)]}{"hl"[r.Next(2)]}",
             8 => r.Next(3) == 0 ? $"\x1b[{N(5)};{r.Next(6, 13)}r" : "\x1b[r",

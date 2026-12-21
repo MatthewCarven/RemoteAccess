@@ -34,6 +34,8 @@ person typed.
 Several tabs can watch one console. It takes the size of the tab used last, and tabs of other sizes show the part around the
 cursor. Type in one to make the console fit it. Clicks only reach the program from a tab that fits.
 
+`--tab` adds a tab to the Terminal window used last. For a window of its own: `wt -w new PATH\TO\cra.exe watch work`.
+
 If Terminal is set to reopen its last windows, it also reopens watch tabs, so you may get two at once.
 
 Tabs open in Windows Terminal (`wt.exe`). Set `CRA_TERMINAL` to use another edition, such as `wtd.exe`.
