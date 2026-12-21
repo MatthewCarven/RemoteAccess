@@ -31,6 +31,11 @@ Build and test everything from PowerShell 7 with `.\check.ps1`. Add `-NoWindows`
 The tab's title shows the last thing a command typed ("Claude typed ..."), or "Claude can't type" while you hold it. `cra typed work` lists what commands have typed, and never what a
 person typed.
 
+Several tabs can watch one console. It takes the size of the tab used last, and tabs of other sizes show the part around the
+cursor. Type in one to make the console fit it. Clicks only reach the program from a tab that fits.
+
+If Terminal is set to reopen its last windows, it also reopens watch tabs, so you may get two at once.
+
 Tabs open in Windows Terminal (`wt.exe`). Set `CRA_TERMINAL` to use another edition, such as `wtd.exe`.
 
 The first `cra start` runs a server in a minimised window called "cra: shared consoles". Closing that window ends every

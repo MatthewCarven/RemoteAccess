@@ -55,7 +55,8 @@ public sealed class ConsoleSession : IDisposable
             string title = _screen.Title;
             _screen.Feed(data, _forward);
             _lastOutput = Stopwatch.GetTimestamp();
-            foreach (var w in _watchers) w.Send(_forward.Written);
+            foreach (var w in _watchers)
+                if (w.Follows) w.Send(_forward.Written); else w.Redraw();
             if (title != _screen.Title) Announce();
             if (_screen.Replies.Count > 0) { replies = [.. _screen.Replies]; _screen.Replies.Clear(); }
             Changed();
@@ -157,33 +158,54 @@ public sealed class ConsoleSession : IDisposable
     {
         lock (_gate)
         {
-            var w = new Watcher(Repaint);
-            ResizeLocked(width, height);
-            // Older lines first, pushed up into the terminal's own scroll-back, then the screen as it is now.
-            var start = new StringBuilder("\x1b[2J\x1b[H");
-            foreach (string line in _screen.History) start.Append(line).Append("\r\n");
-            if (_screen.History.Count > 0) start.Insert(start.Length, "\r\n", _screen.Height);
-            w.Send(Encoding.UTF8.GetBytes(start.ToString()));
-            w.Send(Repaint());
-            _watchers.Add(w);
+            var w = new Watcher(_gate, _screen, width, height);
+            Use(w);
             Announce();
             if (_ended && _exitCode is { } code) w.End($"The program ended with exit code {code}.");
             return w;
         }
     }
 
-    byte[] Repaint()
+    public void Leave(Watcher w)
     {
-        var paint = new ByteWriter();
-        _screen.Paint(paint);
-        return paint.Written.ToArray();
+        lock (_gate)
+        {
+            _watchers.Remove(w);
+            if (_watchers.Count > 0) Use(_watchers[^1]);
+        }
     }
 
-    public void Leave(Watcher w) { lock (_gate) _watchers.Remove(w); }
-    public void TypeFromPerson(ReadOnlySpan<byte> typed) => _pty.Write(typed);
+    public void TypeFromPerson(Watcher w, ReadOnlySpan<byte> typed)
+    {
+        lock (_gate) Use(w);
+        _pty.Write(typed);
+    }
 
-    /// <summary>The console takes the size of whichever watcher changed size last.</summary>
-    public void Resize(int width, int height) { lock (_gate) ResizeLocked(width, height); }
+    public void Resize(Watcher w, int width, int height)
+    {
+        lock (_gate)
+        {
+            (w.Width, w.Height) = (width, height);
+            Use(w);
+        }
+    }
+
+    // The console has one size, and takes it from whichever watcher joined, typed or changed size last. That one gets the
+    // program's output as it is. In a terminal of any other size it would land in the wrong places (Windows redraws every
+    // row after a change of size, which scrolls a shorter terminal), so the others get pictures of the part that fits.
+    void Use(Watcher used)
+    {
+        _watchers.Remove(used);
+        _watchers.Add(used);
+        long scrolled = _screen.Scrolled;
+        ResizeLocked(used.Width, used.Height);
+        foreach (var w in _watchers)
+        {
+            bool fits = w.Width == _screen.Width && w.Height == _screen.Height;
+            if (fits && !w.Follows) w.Follow();
+            else if (!fits && !w.ShowsPart) w.ShowPart(scrolled);
+        }
+    }
 
     void ResizeLocked(int width, int height)
     {
@@ -208,9 +230,19 @@ public sealed class ConsoleSession : IDisposable
     // A tab shows about 25 letters of it, so what matters comes first.
     void Announce()
     {
-        string title = _held ? $"{Name}: Claude can't type" : _lastCommand is null ? $"{Name}: {_screen.Title}" : $"{Name}: Claude typed {_lastCommand}";
+        string title = _held ? $"{Name}: Claude can't type" : _lastCommand is not null ? $"{Name}: Claude typed {_lastCommand}"
+            : Shorter(_screen.Title) is { Length: > 0 } theirs ? $"{Name}: {theirs}" : Name;
         byte[] bytes = Encoding.UTF8.GetBytes($"\x1b]2;{title}\x07");
         foreach (var w in _watchers) w.Send(bytes);
+    }
+
+    /// <summary>"Administrator: C:\Program Files\PowerShell\7\pwsh.exe" is what Windows calls a console, and a tab has no room for it.</summary>
+    public static string Shorter(string title)
+    {
+        const string Elevated = "Administrator: ";
+        if (title.StartsWith(Elevated, StringComparison.Ordinal)) title = title[Elevated.Length..];
+        int end = title.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        return end > 0 && Path.IsPathFullyQualified(title) ? title[(title.LastIndexOf('\\', end) + 1)..end] + title[(end + 4)..] : title;
     }
 
     public void Dispose()
@@ -220,38 +252,92 @@ public sealed class ConsoleSession : IDisposable
     }
 }
 
-/// <summary>Output waiting to go to one watching terminal.</summary>
-public sealed class Watcher(Func<byte[]> repaint)
+/// <summary>
+/// Output waiting to go to one watching terminal. One of the console's own size follows the program's output. Any other
+/// shows part of the screen, painted for it on its other screen so that its own history stays as it was.
+/// The session's lock guards everything here, and is held by whoever calls the internal methods.
+/// </summary>
+public sealed class Watcher
 {
     const int MaxWaiting = 4 << 20;
+    static readonly TimeSpan BetweenPaints = TimeSpan.FromMilliseconds(30);
+    // What the program may have switched on goes off again. Painting switches on what it needs.
+    const string Plain = "\x1b[r\x1b[0m\x1b[?7h\x1b[?1l\x1b[?9001l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?2004l";
+    const string OwnScreen = "\x1b[?1049l" + Plain, PartScreen = "\x1b[?1049h" + Plain + "\x1b[H\x1b[J";
+
+    readonly Lock _gate;
+    readonly Screen _screen;
     readonly Queue<byte[]> _queue = [];
     readonly SemaphoreSlim _ready = new(0);
     int _waiting;
+    long _scrolled, _lastPaint;
+    PartShown? _part;
+    bool _redraw;
     string? _ending;
 
-    /// <summary>Called with the session locked. Every piece ends between sequences.</summary>
+    internal int Width, Height;
+    internal bool Follows { get; private set; }
+    internal bool ShowsPart => _part is { } p && p.Width == Width && p.Height == Height;
+
+    internal Watcher(Lock gate, Screen screen, int width, int height) => (_gate, _screen, Width, Height) = (gate, screen, width, height);
+
+    /// <summary>Lines it hasn't seen go up into the terminal's own history first, then comes the screen as it is now.</summary>
+    internal void Follow()
+    {
+        (Follows, _part, _redraw) = (true, null, false);
+        int missed = (int)Math.Min(_screen.Scrolled - _scrolled, _screen.History.Count);
+        var start = new StringBuilder(OwnScreen + "\x1b[H\x1b[J");
+        foreach (string line in _screen.History.TakeLast(missed)) start.Append(line).Append("\r\n");
+        if (missed > 0) start.Insert(start.Length, "\r\n", _screen.Height - 1);
+        Add([.. Encoding.UTF8.GetBytes(start.ToString()), .. Repaint()]);
+    }
+
+    /// <param name="scrolled">How many lines had scrolled off when it last followed.</param>
+    internal void ShowPart(long scrolled)
+    {
+        if (Follows) _scrolled = scrolled;
+        Follows = false;
+        _part = new PartShown(Math.Clamp(Width, 1, Screen.MaxSide), Math.Clamp(Height, 1, Screen.MaxSide));
+        Add(Encoding.UTF8.GetBytes(PartScreen));
+        Redraw();
+    }
+
+    internal void Redraw()
+    {
+        if (_redraw) return;
+        _redraw = true;
+        _ready.Release();
+    }
+
+    /// <summary>Every piece ends between sequences.</summary>
     internal void Send(ReadOnlySpan<byte> output)
     {
         if (output.IsEmpty) return;
-        lock (_queue)
-        {
-            byte[] piece = output.ToArray();
-            if (_waiting + piece.Length > MaxWaiting)
-            {
-                // It can't keep up. Skip to how the screen looks now; the screen already has this piece.
-                _queue.Clear();
-                _waiting = 0;
-                piece = [.. "\x1b[?1049l"u8, .. repaint()];
-            }
-            _queue.Enqueue(piece);
-            _waiting += piece.Length;
-        }
+        if (_waiting + output.Length <= MaxWaiting) { Add(output.ToArray()); return; }
+        // It can't keep up. Skip to how the screen looks now; the screen already has this piece.
+        _queue.Clear();
+        _waiting = 0;
+        if (Follows) Add([.. Encoding.UTF8.GetBytes(OwnScreen), .. Repaint()]);
+        else ShowPart(_scrolled);
+    }
+
+    void Add(byte[] piece)
+    {
+        _queue.Enqueue(piece);
+        _waiting += piece.Length;
         _ready.Release();
+    }
+
+    byte[] Repaint()
+    {
+        var paint = new ByteWriter();
+        _screen.Paint(paint);
+        return paint.Written.ToArray();
     }
 
     internal void End(string why)
     {
-        lock (_queue) _ending ??= why;
+        _ending ??= why;
         _ready.Release();
     }
 
@@ -260,12 +346,24 @@ public sealed class Watcher(Func<byte[]> repaint)
     {
         while (true)
         {
-            lock (_queue)
+            var tooSoon = TimeSpan.Zero;
+            lock (_gate)
             {
                 if (_queue.TryDequeue(out var piece)) { _waiting -= piece.Length; return (piece, null); }
+                if (_redraw)
+                {
+                    tooSoon = BetweenPaints - Stopwatch.GetElapsedTime(_lastPaint);
+                    if (tooSoon <= TimeSpan.Zero || _ending is not null)
+                    {
+                        (_redraw, _lastPaint, tooSoon) = (false, Stopwatch.GetTimestamp(), TimeSpan.Zero);
+                        var paint = new ByteWriter();
+                        _screen.PaintPart(paint, _part!);
+                        if (paint.Length > 0) return (paint.Written.ToArray(), null);
+                    }
+                }
                 if (_ending is not null) return (null, _ending);
             }
-            await _ready.WaitAsync(stop);
+            if (tooSoon > TimeSpan.Zero) await Task.Delay(tooSoon, stop); else await _ready.WaitAsync(stop);
         }
     }
 }

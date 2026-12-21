@@ -218,9 +218,9 @@ public sealed class ConsoleServer : IDisposable
                     if (message.Length == 0) continue;
                     switch (message[0])
                     {
-                        case ConsoleWire.Typed: console.TypeFromPerson(message.AsSpan(1)); break;
+                        case ConsoleWire.Typed: console.TypeFromPerson(watcher, message.AsSpan(1)); break;
                         case ConsoleWire.Resized when message.Length == 5:
-                            console.Resize(BitConverter.ToUInt16(message, 1), BitConverter.ToUInt16(message, 3)); break;
+                            console.Resize(watcher, BitConverter.ToUInt16(message, 1), BitConverter.ToUInt16(message, 3)); break;
                         case ConsoleWire.Hold:
                             console.ToggleHold();
                             Log?.Invoke($"{console.Name}: {(console.Held ? "held" : "let go")} by a person");

@@ -51,10 +51,10 @@ public sealed class ConsoleTests(ServerFixture fixture) : IClassFixture<ServerFi
         return await ConsoleClient.AskAsync(server, request);
     }
 
-    static async Task<string> Start(string program = "cmd.exe /q", int width = 100, int height = 25)
+    static async Task<string> Start(string program = "cmd.exe /q", int width = 100, int height = 25, string folder = "")
     {
         string name = $"t{Interlocked.Increment(ref _names)}";
-        var (status, text) = await Ask("start", name, program, "", width.ToString(), height.ToString());
+        var (status, text) = await Ask("start", name, program, folder, width.ToString(), height.ToString());
         Assert.True(status == ConsoleWire.Ok, text);
         return name;
     }
@@ -241,6 +241,7 @@ public sealed class ConsoleTests(ServerFixture fixture) : IClassFixture<ServerFi
         Task _reading = null!;
         public string Title { get { lock (_screen) return _screen.Title; } }
         public string Text { get { lock (_screen) return string.Join('\n', _screen.Text()); } }
+        public string[] History { get { lock (_screen) return [.. _screen.History]; } }
 
         public static async Task<Watching> Join(string name, int width, int height)
         {
@@ -302,6 +303,60 @@ public sealed class ConsoleTests(ServerFixture fixture) : IClassFixture<ServerFi
         Assert.DoesNotContain("sneaky", person.Text);
         await Ask("close", name);
     }
+
+    [Fact]
+    public async Task Watchers_of_different_sizes_all_see_it_right()
+    {
+        string name = await Start(folder: @"C:\");              // a prompt that fits in the small one
+        await Wait(name, "Text", ">");
+        async Task<string> Truth() => (await Ask("read", name, "0")).Text.Split('\n', 2)[1];
+        async Task Size(string size) => Assert.Contains($"{name}  {size} ", (await Ask("read", name, "0")).Text);
+
+        await using var small = await Watching.Join(name, 70, 12);
+        await Run(name, "echo both of us");
+        await small.Until(p => p.Text.Contains("\nboth of us"), "Watching alone");
+        var big = await Watching.Join(name, 160, 40);
+        await Size("160x40");
+        // Windows redraws all 40 rows now. Sent as it is, that would scroll everything out of the small one.
+        await Wait(name, "Idle", quiet: 500);
+        await big.Send(ConsoleWire.Typed, "echo from the big one\r"u8.ToArray());
+        await Wait(name, "Text", "\nfrom the big one");
+        await Wait(name, "Idle");
+        string truth = await Truth();
+        await big.Until(p => p.Text == truth, "The big one being right");
+        await small.Until(p => p.Text == truth, "The small one being right");
+
+        // More than the small one has room for: it shows the end.
+        await Run(name, "for /l %i in (1,1,60) do @echo line %i.");
+        truth = await Truth();
+        await big.Until(p => p.Text == truth, "The big one after scrolling");
+        await small.Until(p => p.Text == string.Join('\n', truth.Split('\n')[^12..]), "The small one showing the end");
+
+        // Typing in the small one makes the console its size, and it gets the lines it missed, once each.
+        await small.Send(ConsoleWire.Typed, "echo from the small one\r"u8.ToArray());
+        await Wait(name, "Text", "\nfrom the small one");
+        await Wait(name, "Idle");
+        await Size("70x12");
+        truth = await Truth();
+        await small.Until(p => p.Text == truth, "The small one after typing");
+        await big.Until(p => p.Text == truth, "The big one while the console is small");
+        Assert.Equal(Enumerable.Range(1, 60).Select(i => $"line {i}."), small.History.Concat(small.Text.Split('\n')).Where(l => l.StartsWith("line ")));
+
+        // When the small one goes, the console grows back.
+        await small.DisposeAsync();
+        for (var c = Stopwatch.StartNew(); c.ElapsedMilliseconds < 5000 && !(await Ask("read", name, "0")).Text.Contains("160x40"); await Task.Delay(20)) { }
+        await Size("160x40");
+        await big.DisposeAsync();
+        await Ask("close", name);
+    }
+
+    [Theory]
+    [InlineData(@"Administrator: C:\Program Files\PowerShell\7\pwsh.exe", "pwsh")]
+    [InlineData(@"C:\Windows\System32\cmd.exe - ping -t here", "cmd - ping -t here")]
+    [InlineData("Administrator: my own title", "my own title")]
+    [InlineData("about setup.exe", "about setup.exe")]
+    [InlineData("", "")]
+    public void Long_titles_are_cut_to_what_matters(string title, string shorter) => Assert.Equal(shorter, ConsoleSession.Shorter(title));
 
     // ---- The real program, run the way people and commands run it
 

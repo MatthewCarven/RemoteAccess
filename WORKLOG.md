@@ -88,3 +88,27 @@ showed up in the tab with its colours.
 - The fixes from the 20th are now in the Release build. `check.ps1 -NoWindows` passed: 82 tests and the byte counts.
 - The first server on the 20th went away before Matthew's second try. Windows logged no crash of `cra` then or since, so it was
   most likely closed. The second one ended when the laptop was shut down that evening. Consoles don't survive a shutdown.
+
+## 2026-12-22, later: two windows on one console
+
+Matthew ran `cra start work --tab` once and got two windows, and the smaller one had lost its prompt.
+
+**Found**
+- Terminal Preview is set to reopen its last windows, so it reopened Sunday's watch tab next to the new one.
+- After a resize Windows sends every row again. The big window's 52 rows scrolled everything out of the small one.
+
+**Decided**
+- The console takes the size of the tab used last: joined, resized or typed in. When that tab goes, it goes back to the one before.
+- Only a tab of that size gets the program's output as it is. The others get a painted view of the part around the cursor.
+
+**Also**
+- A title such as "Administrator: C:\Program Files\...\pwsh.exe" is now "pwsh".
+- Repainting no longer leaves a copy of the old screen in the tab's history.
+
+**Checked**
+- 92 unit tests. The one for two sizes fails on the old code in the way Matthew saw, and passed nine times in a row on the new.
+- PowerShell with a 120x30 and a 209x52 watcher, joining at six different moments: right in both.
+- Matthew saw "Claude can't type" in a real tab.
+
+**Not checked**
+- Two sizes in real Terminal windows. The Release build isn't updated yet, because "work" is open.

@@ -35,7 +35,7 @@
 ## Smaller: consoles
 
 - [ ] Join consoles that are already open in other tabs. Possible on paper, untested.
-- [ ] Two people watching at different sizes: the console takes the size of whichever changed last, so the other looks wrong.
+- [ ] Run `cra` from an installed copy. An open console locks the build output, so every rebuild means closing it.
 - [ ] A command to stop the server. For now, close its window.
 
 ## Smaller: windows

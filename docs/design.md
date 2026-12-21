@@ -22,6 +22,11 @@ This covers both halves: shared consoles first, then windows.
 Three things are held back from the stream: questions to the terminal (the server answers them, or every tab would), requests to
 resize or move the window, and titles. The tab's title belongs to the session and shows what a command typed last.
 
+**Tabs of different sizes.** A console has one size, and its output only makes sense in a terminal of that size. After a resize
+Windows sends every row again, ending each with a new line, which scrolls everything out of a shorter window. So only a tab that
+matches gets the stream. The others are painted from the screen model, on their terminal's second screen, up to about 30 times a
+second and only the rows that changed. A tab that goes back to following first gets the lines it missed.
+
 **Knowing when a command has finished.** `--done` waits until the console has been quiet for half a second and the shell has no
 program running. A PowerShell command that works silently looks finished, so use `cra wait --text` for those. Text waits also
 match the typed command itself, which is on the screen too.

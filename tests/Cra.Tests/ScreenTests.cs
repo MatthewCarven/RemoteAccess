@@ -134,6 +134,47 @@ public class ScreenTests
         }
     }
 
+    [Theory]
+    [InlineData(1), InlineData(2), InlineData(3), InlineData(4)]
+    public void A_terminal_of_another_size_shows_the_part_around_the_cursor(int seed)
+    {
+        var r = new Random(seed);
+        for (int run = 0; run < 150; run++)
+        {
+            var original = new Screen(r.Next(2, 40), r.Next(2, 15));
+            Screen part = new(r.Next(2, 40), r.Next(2, 15));
+            var shown = new PartShown(part.Width, part.Height);
+            for (int round = 0; round < 12; round++)
+            {
+                for (int i = r.Next(12); i > 0; i--) original.Feed(Encoding.UTF8.GetBytes(Anything(r)));
+                if (r.Next(8) == 0) original.Resize(r.Next(2, 40), r.Next(2, 15));
+                var paint = new ByteWriter();
+                original.PaintPart(paint, shown);
+                part.Feed(paint.Written);
+
+                int left = original.CursorX - part.CursorX, top = original.CursorY - part.CursorY;
+                string when = $"seed {seed}, run {run}, round {round}, from {left},{top}";
+                Assert.True(left >= 0 && top >= 0 && (left == 0 || original.Width > part.Width) && (top == 0 || original.Height > part.Height), when);
+                Assert.Empty(part.History);
+                foreach (int mode in new[] { 1, 25, 2004, 9001 }) Assert.True(original.Mode(mode) == part.Mode(mode), $"{when}: mode {mode}");
+                for (int y = 0; y < part.Height; y++)
+                    for (int x = 0; x < part.Width; x++)
+                    {
+                        var (ox, oy) = (x + left, y + top);
+                        var expected = ox < original.Width && oy < original.Height ? original[ox, oy] : default;
+                        // A double-width character cut by either edge leaves a space.
+                        bool cut = expected.Text is "" ? x == 0 : x == part.Width - 1 && ox + 1 < original.Width && oy < original.Height && original[ox + 1, oy].Text is "";
+                        if (cut) expected = expected with { Text = null };
+                        Assert.True(expected == part[x, y], $"{when}: cell {x},{y} is {part[x, y]}, not {expected}");
+                    }
+
+                paint = new ByteWriter();
+                original.PaintPart(paint, shown);
+                Assert.Equal(0, paint.Length);                  // nothing changed, so nothing to say
+            }
+        }
+    }
+
     [Fact]
     public void Chunks_make_no_difference_and_viewers_never_get_half_a_sequence()
     {

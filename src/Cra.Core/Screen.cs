@@ -12,6 +12,15 @@ public readonly record struct Ink(uint Fore, uint Back, CellStyle Style);
 /// <summary>One character cell. Text is null when blank, typed spaces included, and empty in the right half of a double-width character.</summary>
 public readonly record struct Cell(string? Text, Ink Ink);
 
+/// <summary>What <see cref="Screen.PaintPart"/> last put on a terminal of some other size, so that it only sends what changed.</summary>
+public sealed class PartShown(int width, int height)
+{
+    public int Width { get; } = width;
+    public int Height { get; } = height;
+    internal string[] Rows { get; } = [.. Enumerable.Repeat("", height)];
+    internal string Rest = "";
+}
+
 /// <summary>
 /// What a console looks like, worked out from its output stream. It understands what Windows' pseudo console
 /// sends, which is far less than a full terminal has to. Not thread-safe.
@@ -59,6 +68,8 @@ public sealed class Screen
     public Ink Ink => _ink;
     /// <summary>Lines that scrolled off the top, oldest first.</summary>
     public IReadOnlyCollection<string> History => _history;
+    /// <summary>How many lines have scrolled off, counting those no longer remembered.</summary>
+    public long Scrolled { get; private set; }
     /// <summary>Answers owed to questions in the output, to be sent back as input. The caller clears it.</summary>
     public List<byte> Replies { get; } = [];
 
@@ -475,6 +486,7 @@ public sealed class Screen
     void Remember(string line)
     {
         _history.Enqueue(line);
+        Scrolled++;
         while (_history.Count > MaxHistory) _history.Dequeue();
     }
 
@@ -562,27 +574,61 @@ public sealed class Screen
         if (_modes[25]) Say("\x1b[?25h");
     }
 
+    /// <summary>
+    /// Writes what a terminal of another size needs to show the part of this screen around the cursor. It starts out
+    /// blank. Clicks aren't asked for, because they would land in the wrong place.
+    /// </summary>
+    public void PaintPart(ByteWriter output, PartShown shown)
+    {
+        // Sideways it moves half a terminal at a time, or every letter typed past the edge would redraw everything.
+        int step = Math.Max(1, shown.Width / 2), past = CursorX - shown.Width;
+        int left = past < 0 ? 0 : (past / step + 1) * step, top = Math.Max(0, CursorY - shown.Height + 1);
+        var changes = new StringBuilder();
+        for (int y = 0; y < shown.Height; y++)
+        {
+            string row = top + y < Height ? Row(Cells, top + y, Math.Min(left, Width), Math.Min(left + shown.Width, Width)) : "";
+            if (shown.Rows[y] == row) continue;
+            shown.Rows[y] = row;
+            changes.Append($"\x1b[{y + 1};1H\x1b[0m\x1b[2K").Append(row);
+        }
+        var rest = new StringBuilder($"\x1b[0m\x1b[{_cursorShape} q");
+        foreach (int mode in new[] { 1, 2004, 9001 }) rest.Append($"\x1b[?{mode}{(_modes[mode] ? 'h' : 'l')}");
+        rest.Append($"\x1b[{CursorY - top + 1};{CursorX - left + 1}H\x1b[?25{(_modes[25] ? 'h' : 'l')}");
+        if (changes.Length == 0 && shown.Rest == rest.ToString()) return;
+        shown.Rest = rest.ToString();
+        output.Bytes(Encoding.UTF8.GetBytes($"\x1b[?25l{changes}{rest}"));
+    }
+
+    // Erasing from the top corner down, because Windows Terminal answers "erase everything" by scrolling it all into its history.
     void PaintCells(Cell[] cells, Action<string> say)
     {
-        say("\x1b[0m\x1b[2J");
-        var line = new StringBuilder();
+        say("\x1b[0m\x1b[H\x1b[J");
         for (int y = 0; y < Height; y++)
-        {
-            int end = Width;
-            while (end > 0 && cells[y * Width + end - 1] == default) end--;
-            if (end == 0) continue;
-            line.Clear().Append($"\x1b[{y + 1};1H");
-            Ink ink = new(uint.MaxValue, 0, 0);
-            for (int x = 0; x < end; x++)
-            {
-                var cell = cells[y * Width + x];
-                if (cell.Text is "") continue;
-                if (cell.Ink != ink) line.Append(Sgr(ink = cell.Ink));
-                line.Append(cell.Text ?? " ");
-            }
-            say(line.ToString());
-        }
+            if (Row(cells, y, 0, Width) is { Length: > 0 } row) say($"\x1b[{y + 1};1H{row}");
         say("\x1b[0m");
+    }
+
+    // Columns from..to of a row, without the blanks at the end. Half a double-width character comes out as a space.
+    string Row(Cell[] cells, int y, int from, int to)
+    {
+        int end = to;
+        while (end > from && cells[y * Width + end - 1] == default) end--;
+        var line = new StringBuilder();
+        Ink ink = new(uint.MaxValue, 0, 0);
+        for (int x = from; x < end; x++)
+        {
+            var cell = cells[y * Width + x];
+            string? text = cell.Text;
+            if (text is "")
+            {
+                if (x > from) continue;
+                text = null;
+            }
+            else if (x + 1 == to && to < Width && cells[y * Width + to].Text is "") text = null;
+            if (cell.Ink != ink) line.Append(Sgr(ink = cell.Ink));
+            line.Append(text ?? " ");
+        }
+        return line.ToString();
     }
 
     static string Sgr(Ink ink)
