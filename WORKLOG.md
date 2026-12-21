@@ -82,3 +82,9 @@ showed up in the tab with its colours.
 - The new titles and going back with `--tab` in a real tab: the tests used a stand-in for Terminal.
 - The pipe on a computer with UAC on. This laptop has it off, so the test reads the pipe's permissions instead.
 - `--on` over real SSH.
+
+## 2026-12-22: Release rebuilt
+
+- The fixes from the 20th are now in the Release build. `check.ps1 -NoWindows` passed: 82 tests and the byte counts.
+- The first server on the 20th went away before Matthew's second try. Windows logged no crash of `cra` then or since, so it was
+  most likely closed. The second one ended when the laptop was shut down that evening. Consoles don't survive a shutdown.
