@@ -123,3 +123,7 @@ Matthew ran `cra start work --tab` once and got two windows, and the smaller one
 - Typing in the big one while watching the small one, in real windows.
 
 Release rebuilt with the colour fix. All checks passed, and two real `cra watch` of different sizes gave an error the same red.
+
+Matthew tried that build in real Terminal, in two separate windows: the same command, the same error and the same red in both, and both
+have their prompt. The two windows were the same size in the screenshot, so both got the program's own output. The painted copy
+(two different sizes) with the colour fix has still only been seen in the pseudo console test, and so has typing in the big one.
