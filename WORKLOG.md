@@ -110,5 +110,8 @@ Matthew ran `cra start work --tab` once and got two windows, and the smaller one
 - PowerShell with a 120x30 and a 209x52 watcher, joining at six different moments: right in both.
 - Matthew saw "Claude can't type" in a real tab.
 
+- Release rebuilt, all checks passed on it. The real `cra serve` with two real `cra watch`, at 120x30 and 209x52 in pseudo consoles:
+  both right, the size follows the one typed in, and it grows back when the small one leaves.
+
 **Not checked**
-- Two sizes in real Terminal windows. The Release build isn't updated yet, because "work" is open.
+- Two sizes in real Terminal windows.
