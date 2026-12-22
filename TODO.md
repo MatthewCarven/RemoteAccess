@@ -22,7 +22,8 @@
 
 1. [x] **Consoles on the desktop** (2026-12-22). `cra` is at `cra\cra.exe` there, and a scheduled task
    "cra shared consoles" starts its server in Matthew's session. Commands and two real watch tabs work over real SSH.
-   - [ ] Start it at logon too? The task has no trigger yet: Matthew's call.
+   - [x] Start it at logon (Matthew, 2026-12-23). The trigger is set, but no real logon has fired it yet: check that the server
+     is newer than the next logon there.
    - [ ] Matthew to try a watch tab on the desktop's console in real Terminal.
    - [ ] Updating it means closing its consoles, as here. Rename the running file aside, and pick up the new one at the next start?
    - [ ] A `cra` command to copy itself to another computer and check the copy, instead of my scp and hash by hand.

@@ -157,3 +157,14 @@ the last thing about two sizes that had only been seen in a test.
 
 **Not checked**
 - A real Terminal tab on the desktop's console.
+
+## 2026-12-23: the desktop's server starts at logon
+
+- The server started on the 22nd was gone. No crash: Matthew logged off and on at the desktop twice around 17:30 that day (its
+  clock), and logging off ends everything in the session, consoles included.
+- "cra shared consoles" now has a logon trigger for Matthew's user, and the server is running again.
+- Running the task while the server is up is harmless: the second `cra serve` finds the name taken and ends, and the open console
+  kept its text.
+
+**Not checked**
+- A real logon firing the trigger. That needs Matthew to log off and on there.
