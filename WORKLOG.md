@@ -131,3 +131,29 @@ have their prompt. The two windows were the same size in the screenshot, so both
 Then with two sizes, typing in the big window: the small one kept its prompt and showed the same letters. The red measures the same in
 both windows of the screenshot (199,85,96 and 199,85,98). Long lines are cut at the small window's right edge, as designed. That was
 the last thing about two sizes that had only been seen in a test.
+
+## 2026-12-22: consoles on the desktop, over real SSH
+
+**Done**
+- Published `cra` as one self-contained file (37.7 MB, compressed), copied it to `cra` on the desktop at a capped
+  7.5 MB/s, and checked its SHA-256 there.
+- The server can't be started over SSH, which ends everything it started. A scheduled task, "cra shared consoles", runs it in
+  Matthew's logged-on session (session 1) in a minimised window, as on the laptop. No trigger yet; started on request.
+- The desktop's SSH runs commands through cmd, so the binary stream needed nothing. It has UAC off too, so the SSH login and
+  the server are both administrators and the pipe's owner matches.
+
+**Found, and fixed**
+- `start` then `type --done` straight away came back with an empty screen. pwsh took 3 s to start on the desktop, and a console
+  that hasn't drawn anything looked quiet with nothing running. `start` now answers once the program has drawn something and
+  been quiet for 300 ms, up to 15 s. New test (fails on the old code). 96 unit tests, byte counts unchanged.
+
+**Checked, laptop to desktop**
+- Each command takes 0.7 to 0.8 s, most of it the SSH login. `start` of pwsh there takes 3.3 s.
+- Two real `cra --on ... watch` in pseudo consoles here, 120x30 and 209x52, on a desktop console: the same 13 checks as on the
+  laptop, all right, twice.
+- A key typed in a tab shows up in it 30 to 75 ms later.
+- A false alarm worth knowing: pwsh's grey history suggestions change only colours as you type, so a test that compares text
+  sees nothing happen. My test lines are now in the desktop's pwsh history.
+
+**Not checked**
+- A real Terminal tab on the desktop's console.

@@ -59,6 +59,7 @@ public static class ConsoleWire
 public sealed class ConsoleServer : IDisposable
 {
     const int MaxConsoles = 32;
+    static readonly TimeSpan ReadyQuiet = TimeSpan.FromMilliseconds(300), ReadyLimit = TimeSpan.FromSeconds(15);
     readonly string _pipe;
     readonly ConcurrentDictionary<string, ConsoleSession> _consoles = new(StringComparer.OrdinalIgnoreCase);
     NamedPipeServerStream _next;
@@ -144,7 +145,15 @@ public sealed class ConsoleServer : IDisposable
     {
         if (verb == "list")
             return (ConsoleWire.Ok, _consoles.IsEmpty ? "No consoles." : string.Join('\n', _consoles.Values.OrderBy(c => c.Name).Select(c => $"{c.Status()}  [{c.CommandLine}]")));
-        if (verb == "start" && a.Length == 5) return Start(a[0], a[1], a[2], int.Parse(a[3]), int.Parse(a[4]));
+        if (verb == "start" && a.Length == 5)
+        {
+            var (status, text) = Start(a[0], a[1], a[2], int.Parse(a[3]), int.Parse(a[4]));
+            // Answer once the program is ready for typing: a shell can take seconds to start on a slow computer, and
+            // until it has drawn its prompt, "type --done" straight after would find it quiet and call it done.
+            if (status == ConsoleWire.Ok && Find(a[0]) is { } started && !await started.WaitAsync(WaitFor.Ready, "", ReadyQuiet, ReadyLimit, stop))
+                text += " It hasn't shown anything yet.";
+            return (status, text);
+        }
 
         if (a.Length == 0 || Find(a[0]) is not { } console) return (ConsoleWire.Failed, a.Length == 0 ? "Which console?" : Missing(a[0]));
         switch (verb)

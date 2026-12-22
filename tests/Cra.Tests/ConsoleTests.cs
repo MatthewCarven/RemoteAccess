@@ -209,6 +209,18 @@ public sealed class ConsoleTests(ServerFixture fixture) : IClassFixture<ServerFi
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(SafeAccessTokenHandle token, int what, in nint sid, int size);
 
     [Fact]
+    public async Task Start_answers_once_a_slow_program_is_ready_for_typing()
+    {
+        // Like pwsh on a slow computer: seconds of nothing, then a prompt. Typing straight after starting used to
+        // find it quiet with nothing running, so "done" came back at once with an empty screen.
+        var clock = Stopwatch.StartNew();
+        string name = await Start("powershell.exe -NoLogo -NoProfile -NoExit -Command Start-Sleep -Milliseconds 2500");
+        Assert.True(clock.ElapsedMilliseconds >= 2500, $"answered after {clock.ElapsedMilliseconds} ms");
+        Assert.Contains("ready at last", await Run(name, "Write-Output ('ready' + ' at last')"));
+        await Ask("close", name);
+    }
+
+    [Fact]
     public async Task A_name_can_be_used_again_once_its_program_has_ended()
     {
         string name = await Start("cmd.exe /c echo the first one");

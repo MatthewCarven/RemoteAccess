@@ -4,7 +4,8 @@ using Cra.Core;
 
 namespace Cra.Consoles;
 
-public enum WaitFor { Idle, Done, Text, Exit }
+/// <summary>Ready: the program has put something on the screen and then gone quiet, or it has ended.</summary>
+public enum WaitFor { Idle, Done, Text, Exit, Ready }
 
 /// <summary>One shared console: the program, its screen, and everyone watching it.</summary>
 public sealed class ConsoleSession : IDisposable
@@ -133,15 +134,17 @@ public sealed class ConsoleSession : IDisposable
                 over = _exitCode is not null && _ended;
                 if (what == WaitFor.Exit && over) return true;
                 if (what == WaitFor.Text && string.Join('\n', _screen.Text()).Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
-                if (what is WaitFor.Idle or WaitFor.Done)
+                if (what is WaitFor.Idle or WaitFor.Done or WaitFor.Ready)
                 {
                     if (over) return true;
-                    again = quiet - Stopwatch.GetElapsedTime(_lastOutput);
+                    // A program that hasn't drawn anything yet may still be starting, however quiet it is.
+                    if (what != WaitFor.Ready || _screen.Text().Any(row => !string.IsNullOrWhiteSpace(row)))
+                        again = quiet - Stopwatch.GetElapsedTime(_lastOutput);
                 }
             }
-            if (what is WaitFor.Idle or WaitFor.Done && again <= TimeSpan.Zero)
+            if (what is WaitFor.Idle or WaitFor.Done or WaitFor.Ready && again <= TimeSpan.Zero)
             {
-                if (what == WaitFor.Idle || _pty.RunningPrograms().Count == 0) return true;
+                if (what != WaitFor.Done || _pty.RunningPrograms().Count == 0) return true;
                 again = TimeSpan.FromMilliseconds(100);
             }
             if (over || clock.Elapsed >= timeout) return false;

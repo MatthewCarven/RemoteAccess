@@ -46,9 +46,22 @@ shared console.
 **Permissions.** `list`, `read`, `wait` and `typed` only look. `start`, `type`, `key` and `close` act. They are separate
 commands so that looking can be allowed without allowing typing.
 
-**On another computer**, put `--on user@computer` first. That computer needs an SSH server you can log in to with a key,
-`cra.exe` in a folder called `cra` in your home folder, and `cra serve` already running. SSH ends whatever was started in
-its session, so the server has to be started at that computer, or by a scheduled task.
+`cra start` answers once the program has drawn something and gone quiet (up to 15 s), so typing straight after it goes to
+a shell that's ready.
+
+**On another computer**, put `--on user@computer` first:
+
+    cra --on user@computer start desk --tab     a console on the desktop, watched in a tab here
+
+That computer needs an SSH server you can log in to with a key, `cra.exe` in a folder called `cra` in your home folder,
+and `cra serve` already running. It has no need of .NET: publish one self-contained file with
+
+    dotnet publish src/Cra.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o OUT
+
+SSH ends whatever was started in its session, so the server is started by a scheduled task that runs in the logged-on
+user's session, showing the same minimised window as here. On the desktop it's called "cra shared consoles", and has no
+trigger yet: `Start-ScheduledTask "cra shared consoles"` there starts it. Its SSH must run commands through cmd (the
+default), not PowerShell, which can mangle the stream.
 
 ## Windows
 

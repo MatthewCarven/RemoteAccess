@@ -20,10 +20,12 @@
 
 ## Next, in order
 
-1. [ ] **Consoles on the desktop.** Publish `cra` as one self-contained file (the desktop has no .NET SDK), copy it to
-   `cra`, check its hash there, and run `cra serve` from a logon task. The SSH route has only been tested with a
-   stand-in for ssh. Watch for: PowerShell as the SSH default shell may mangle binary output, and a server started without
-   administrator rights can't be reached by an SSH login that has them.
+1. [x] **Consoles on the desktop** (2026-12-22). `cra` is at `cra\cra.exe` there, and a scheduled task
+   "cra shared consoles" starts its server in Matthew's session. Commands and two real watch tabs work over real SSH.
+   - [ ] Start it at logon too? The task has no trigger yet: Matthew's call.
+   - [ ] Matthew to try a watch tab on the desktop's console in real Terminal.
+   - [ ] Updating it means closing its consoles, as here. Rename the running file aside, and pick up the new one at the next start?
+   - [ ] A `cra` command to copy itself to another computer and check the copy, instead of my scp and hash by hand.
 2. [ ] **Windows from the desktop**, through an SSH tunnel to its loopback port. A tunnel was tested: 0.5 s to open, about 58 ms a
    round trip. `cra-host` has to run in the desktop's own login, because SSH sessions can't see its screen.
 3. [ ] **Mouse and keyboard** for the windows half. Also raise, close, move and resize from the viewer.
