@@ -100,3 +100,5 @@ command above, with `src/Cra.HostApp` in place of `src/Cra.Cli`. Then make the t
 
 The designs, the legal ground and the measurements are in [docs/design.md](docs/design.md). Next steps are in
 [TODO.md](TODO.md).
+
+Released under the [MIT licence](LICENSE).

@@ -4,7 +4,7 @@
 
 - [x] `git init` here (done 2026-12-20).
 - [ ] Look at the desktop with the real viewer (`cra-view --on user@computer`). So far only counted and measured from here.
-- [ ] Pick a licence, now that this is public. Without one, nobody else may use the code.
+- [x] A licence: MIT (Matthew, 2026-12-30).
 - [ ] Delete the empty `ClaudeVNC` folder next door. Something still had it open on 2026-12-20, probably this Claude session.
 - [x] Try the shared console by hand (done 2026-12-20, in Windows Terminal Preview): typing, Ctrl+\, Ctrl+], and Claude typing.
 - [ ] Drag a watch tab wider while something is in it. Not mentioned in the hand test.
