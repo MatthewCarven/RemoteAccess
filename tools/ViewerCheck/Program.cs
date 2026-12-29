@@ -27,7 +27,7 @@ static class Program
         Environment.SetEnvironmentVariable(PipeName, $"cra-check.{Environment.ProcessId}");
         new Thread(Listen) { IsBackground = true }.Start();
         Application.ThreadException += (_, e) => Check($"nothing goes wrong inside the viewer: {e.Exception}", false);     // instead of a dialog
-        _form = new DesktopForm("pretend@host", 0, null, viewOnly: false);
+        _form = new DesktopForm(new("pretend@host", 0, null, ViewOnly: false));
         _form.Show();
         Resize(1600, 900);
         SendMessageW(_form.Handle, WmActivate, 1, 0);

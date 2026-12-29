@@ -10,7 +10,7 @@ static class Program
         ApplicationConfiguration.Initialize();
         bool viewOnly = args.Contains("--view-only");
         args = [.. args.Where(a => a != "--view-only")];
-        if (args is ["--on", var computer]) { Application.Run(new DesktopForm(computer, 0, null, viewOnly)); return 0; }
+        if (args is ["--on", var computer]) { Application.Run(new DesktopForm(new(computer, 0, null, viewOnly))); return 0; }
         byte[] token;
         int port = Wire.DefaultPort;
         try
@@ -23,7 +23,7 @@ static class Program
             MessageBox.Show("cra-view --on user@computer\n    shows another computer through SSH, to use with your mouse and keyboard.\n    Add --view-only to just look.\n\ncra-view <token> [port]\n    shows this one. Start cra-host first: it prints the command to run.", "cra-view");
             return 2;
         }
-        Application.Run(new DesktopForm(null, port, token, viewOnly));
+        Application.Run(new DesktopForm(new(null, port, token, viewOnly)));
         return 0;
     }
 }

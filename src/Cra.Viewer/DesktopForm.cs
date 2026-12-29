@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using Cra.Core;
-using Cra.Host;
 using Keys = System.Windows.Forms.Keys;
 
 namespace Cra.Viewer;
@@ -16,13 +14,9 @@ namespace Cra.Viewer;
 /// </summary>
 sealed class DesktopForm : Form
 {
-    readonly Scene _scene = new();
-    readonly InputQueue _input = new();
-    readonly CancellationTokenSource _stop = new();
+    readonly FarDesktop _far;
     readonly SemaphoreSlim _changed = new(0);
     string _name;
-    readonly bool _viewOnly;
-    readonly ViewerCopying _copying;
     readonly SystemKeys _systemKeys;
     readonly KeyboardHook _hook;
     readonly System.Windows.Forms.Timer _follow = new() { Interval = 15 };
@@ -35,20 +29,14 @@ sealed class DesktopForm : Form
     Point? _mouse;              // where in this window, while it is there
     (FormWindowState State, Rectangle Bounds)? _windowed;      // how it was before it filled the screen, while it does
     readonly System.Windows.Forms.Timer _hint = new() { Interval = 4000 };
-    long _received;
-    int _updates, _copies;
-    bool _control, _inFront, _typedWithoutKey;
+    bool _control, _inFront;
 
-    /// <summary>Where cra-host lives on the far computer, from the home folder SSH starts in. CRA_REMOTE_HOST overrides it.</summary>
-    static string RemoteProgram => Environment.GetEnvironmentVariable("CRA_REMOTE_HOST") is { Length: > 0 } path ? path : @"cra\cra-host.exe";
-
-    /// <param name="computer">user@computer to reach through SSH, or null for this computer, which needs the port and token.</param>
-    public DesktopForm(string? computer, int port, byte[]? token, bool viewOnly)
+    public DesktopForm(Address address)
     {
-        _name = computer ?? "cra-view";
-        _viewOnly = viewOnly;
-        _copying = new(new WindowsClipboard(work => work(Handle)), _input);
-        _systemKeys = new(_input.Add);
+        _far = new(address, separate: false, this);
+        _name = _far.Name;
+        _far.Updated += Changed;
+        _systemKeys = new(_far.Input.Add);
         _hook = new(TakeSystemKey);
         Text = $"{_name}: connecting";
         ClientSize = new Size(1280, 720);
@@ -59,25 +47,13 @@ sealed class DesktopForm : Form
         Shown += async (_, _) => await Task.Run(DrawAsync);     // awaited, so that a failure is shown and not just a picture that stands still
         Shown += async (_, _) =>
         {
-            string ending;
-            try
-            {
-                await Task.Run(async () =>
-                {
-                    if (computer is null) { await ViewerClient.RunAsync(port, token!, _scene, Updated, _stop.Token); return; }
-                    await using var far = new SshStream(computer, RemoteProgram);
-                    await ViewerClient.RunAsync(far, null, _scene, Updated, _stop.Token, _input);
-                });
-                ending = "disconnected";
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception e) when (e is IOException or ProtocolException or System.Net.Sockets.SocketException or System.ComponentModel.Win32Exception) { ending = e.Message; }
+            if (await _far.RunAsync() is not { } ending) return;
             _control = false;
             if (FillsScreen) FillScreen(false);                 // the title says what happened
-            _name = $"{_name}: {ending.ReplaceLineEndings(" ")}";
+            _name = $"{_name}: {ending}";
             if (!IsDisposed) Text = _name;
         };
-        FormClosed += (_, _) => _stop.Cancel();
+        FormClosed += (_, _) => _far.Dispose();
         _follow.Tick += (_, _) => Follow();
         _hint.Tick += (_, _) => { _hint.Stop(); Invalidate(); };
     }
@@ -85,7 +61,7 @@ sealed class DesktopForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        SetPropW(Handle, Wire.ViewerMark, 1);
+        FarDesktop.Mark(Handle);
         nint menu = GetSystemMenu(Handle, false);
         AppendMenuW(menu, 0x800 /* MF_SEPARATOR */, 0, null);
         AppendMenuW(menu, 0, SwitchCommand, "Actual size\tCtrl+Alt+Enter");
@@ -94,24 +70,13 @@ sealed class DesktopForm : Form
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
-        RemovePropW(Handle, Wire.ViewerMark);
+        FarDesktop.Unmark(Handle);
         base.OnHandleDestroyed(e);
     }
 
     // ---- Drawing
 
-    // Runs on the connection's thread. Several updates between two drawings are drawn once.
-    void Updated(int bytes)
-    {
-        Interlocked.Add(ref _received, bytes);
-        Interlocked.Increment(ref _updates);
-        Copied? copied = null;
-        lock (_scene) if (_scene.Copies != _copies) (_copies, copied) = (_scene.Copies, _scene.Copied);
-        if (copied is { } c && !_viewOnly)
-            try { BeginInvoke(() => _copying.Take(c)); } catch (InvalidOperationException) { /* closing */ }
-        Changed();
-    }
-
+    // Also called on the connection's thread. Several updates between two drawings are drawn once.
     void Changed() { if (_changed.CurrentCount == 0) _changed.Release(); }
 
     protected override void OnClientSizeChanged(EventArgs e)
@@ -190,20 +155,19 @@ sealed class DesktopForm : Form
         {
             while (true)
             {
-                await _changed.WaitAsync(_stop.Token);
+                await _changed.WaitAsync(_far.Stopped);
                 Fit fit;
                 lock (_looking) fit = _wanted;
                 PointerShape pointer;
-                bool controllable;
-                lock (_scene)
+                lock (_far.Scene)
                 {
-                    var area = _scene.Desktop;
-                    (pointer, controllable) = (_scene.Pointer, _scene.Controllable);
+                    var area = _far.Scene.Desktop;
+                    pointer = _far.Scene.Pointer;
                     fit = fit with { Desktop = area };
                     if (fit.Part is { IsEmpty: false } p)
                     {
                         if (part is null || part.Width != p.Width || part.Height != p.Height) part = new Surface(p.Width, p.Height);
-                        _scene.Compose(part, p.X, p.Y);
+                        _far.Scene.Compose(part, p.X, p.Y);
                     }
                 }
                 Bitmap? picture = null;
@@ -214,30 +178,20 @@ sealed class DesktopForm : Form
                     {
                         if (small.Length < w * h) small = new uint[w * h];
                         Shrink.Average(part, small, w, h);
-                        picture = ToBitmap(MemoryMarshal.AsBytes(small.AsSpan(0, w * h)), w, h);
+                        picture = FarDesktop.ToBitmap(MemoryMarshal.AsBytes(small.AsSpan(0, w * h)), w, h);
                     }
-                    else picture = ToBitmap(part.Pixels, part.Width, part.Height);          // enlarged while painting, if need be
+                    else picture = FarDesktop.ToBitmap(part.Pixels, part.Width, part.Height);          // enlarged while painting, if need be
                 }
-                try { BeginInvoke(() => Show(picture, fit, pointer, controllable)); }
+                try { BeginInvoke(() => Show(picture, fit, pointer)); }
                 catch (InvalidOperationException) { picture?.Dispose(); return; }           // closing
             }
         }
         catch (OperationCanceledException) { }
     }
 
-    static Bitmap ToBitmap(ReadOnlySpan<byte> pixels, int width, int height)
+    void Show(Bitmap? picture, Fit fit, PointerShape pointer)
     {
-        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
-        var bits = bitmap.LockBits(new(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-        for (int y = 0; y < height; y++)
-            unsafe { pixels.Slice(y * width * 4, width * 4).CopyTo(new((byte*)bits.Scan0 + y * bits.Stride, width * 4)); }
-        bitmap.UnlockBits(bits);
-        return bitmap;
-    }
-
-    void Show(Bitmap? picture, Fit fit, PointerShape pointer, bool controllable)
-    {
-        if (IsDisposed || _stop.IsCancellationRequested) { picture?.Dispose(); return; }
+        if (IsDisposed || _far.Stopped.IsCancellationRequested) { picture?.Dispose(); return; }
         if (picture is not null)
         {
             var before = Seen.Part;
@@ -247,23 +201,16 @@ sealed class DesktopForm : Form
             // The mouse stood still, but something else is under it now.
             if (_control && _inFront && _mouse is { } at && Seen.Part != before) SendMouse(at);
         }
-        if (controllable && !_viewOnly && !_control)
+        if (_far.Control && !_control)
         {
             _control = true;
-            if (_inFront) Arrive();
+            if (_inFront) _far.Arrive();
             UseHook();
         }
-        Cursor = !_control ? Cursors.Default : pointer switch
-        {
-            PointerShape.Text => Cursors.IBeam, PointerShape.Wait => Cursors.WaitCursor, PointerShape.Cross => Cursors.Cross,
-            PointerShape.Up => Cursors.UpArrow, PointerShape.DiagonalDown => Cursors.SizeNWSE, PointerShape.DiagonalUp => Cursors.SizeNESW,
-            PointerShape.Sideways => Cursors.SizeWE, PointerShape.UpDown => Cursors.SizeNS, PointerShape.Move => Cursors.SizeAll,
-            PointerShape.No => Cursors.No, PointerShape.Hand => Cursors.Hand, PointerShape.Busy => Cursors.AppStarting,
-            PointerShape.Help => Cursors.Help, _ => Cursors.Default,
-        };
+        Cursor = _control ? FarDesktop.CursorFor(pointer) : Cursors.Default;
         string size = _fit.Actual ? " - Ctrl+Alt+Enter for the whole desktop, with Shift for full screen"
             : _fit.Cramped ? " - Ctrl+Alt+Enter for actual size, with Shift for full screen" : " - Ctrl+Alt+Shift+Enter for full screen";
-        Text = $"{_name}{(_control ? "" : " (view-only)")}: {_updates:n0} updates, {_received / 1048576.0:n1} MB received{size}{(_copying.Note.Length > 0 ? $" - {_copying.Note}" : "")}";
+        Text = $"{_name}{(_control ? "" : " (view-only)")}: {_far.Updates:n0} updates, {_far.Megabytes:n1} MB received{size}{(_far.Copying.Note.Length > 0 ? $" - {_far.Copying.Note}" : "")}";
     }
 
     /// <summary>How the picture is on the window now. A resize stretches it until the next one, but not at actual size.</summary>
@@ -288,20 +235,8 @@ sealed class DesktopForm : Form
 
     // ---- Mouse and keyboard
 
-    void SendMouse(Point at)
-    {
-        var (x, y) = Seen.ToDesktop(at.X, at.Y);
-        _input.Add(new(InputKind.Move, x, y));
-    }
-
-    void SendButton(MouseEventArgs e, bool down)
-    {
-        int button = e.Button switch { MouseButtons.Left => 0, MouseButtons.Right => 1, MouseButtons.Middle => 2, MouseButtons.XButton1 => 3, MouseButtons.XButton2 => 4, _ => -1 };
-        if (!_control || button < 0) return;
-        if (down) _copying.Offer();
-        SendMouse(e.Location);
-        _input.Add(new(InputKind.Button, button, Flag: down));
-    }
+    void SendMouse(Point at) => _far.Move(Seen.ToDesktop(at.X, at.Y));
+    void SendButton(MouseEventArgs e, bool down) => _far.Press(e.Button, down, Seen.ToDesktop(e.X, e.Y));
 
     // Passing over the window on the way to something else shouldn't move anything there.
     protected override void OnMouseMove(MouseEventArgs e)
@@ -323,24 +258,16 @@ sealed class DesktopForm : Form
         base.OnMouseWheel(e);
         if (!_control) return;
         SendMouse(e.Location);
-        _input.Add(new(InputKind.Wheel, e.Delta));
+        _far.Input.Add(new(InputKind.Wheel, e.Delta));
     }
 
-    protected override void OnActivated(EventArgs e) { base.OnActivated(e); _inFront = true; if (_control) Arrive(); UseHook(); }
+    protected override void OnActivated(EventArgs e) { base.OnActivated(e); _inFront = true; if (_control) _far.Arrive(); UseHook(); }
     protected override void OnDeactivate(EventArgs e) 
     {
         base.OnDeactivate(e);
         _inFront = false;
         UseHook();
-        if (!_control) return;
-        _copying.Leave();
-        _input.Add(new(InputKind.ReleaseAll));
-    }
-
-    void Arrive()
-    {
-        _input.Add(new(InputKind.Locks, (IsKeyLocked(Keys.CapsLock) ? 1 : 0) | (IsKeyLocked(Keys.NumLock) ? 2 : 0) | (IsKeyLocked(Keys.Scroll) ? 4 : 0)));
-        _copying.Arrive();
+        if (_control) _far.Leave();
     }
 
     internal bool Hooked => _hook.On;
@@ -380,44 +307,13 @@ sealed class DesktopForm : Form
             && (ModifierKeys & (Keys.Control | Keys.Alt)) == (Keys.Control | Keys.Alt)) Hint();
         if (m.Msg == 0x0112 && ((int)m.WParam & 0xFFF0) == SwitchCommand) { Switch(); return; }     // WM_SYSCOMMAND
         if (m.Msg == 0x0112 && ((int)m.WParam & 0xFFF0) == FillCommand) { FillScreen(!FillsScreen); return; }
-        if (_control)
-            switch (m.Msg)
-            {
-                case 0x0100 or 0x0104: if (SendKey(m, true)) return; break;             // WM_KEYDOWN, WM_SYSKEYDOWN
-                case 0x0101 or 0x0105: if (SendKey(m, false)) return; break;            // WM_KEYUP, WM_SYSKEYUP
-                case 0x0102 or 0x0106:                                                  // WM_CHAR, WM_SYSCHAR
-                    if (_typedWithoutKey && (int)m.WParam is > 0 and <= 0xFFFF and var unit) _input.Add(new(InputKind.Text, unit));
-                    return;
-                case 0x020E:                                                            // WM_MOUSEHWHEEL
-                    _input.Add(new(InputKind.Wheel, (short)((long)m.WParam >> 16), Flag: true));
-                    return;
-            }
+        if (_control && _far.Take(m)) return;
         base.WndProc(ref m);
-    }
-
-    bool SendKey(Message m, bool down)
-    {
-        const int Shift = 0x10, Ctrl = 0x11, Alt = 0x12, PrintScreen = 0x2C, LeftWin = 0x5B, RightWin = 0x5C, FirstMedia = 0xA6, LastMedia = 0xB7, Packet = 0xE7;
-        int key = (int)m.WParam, scan = (int)((long)m.LParam >> 16) & 0xFF;
-        bool extended = ((long)m.LParam >> 24 & 1) != 0;
-        if (down) _typedWithoutKey = key == Packet;                                     // emoji and dictation: the character follows
-        // This computer acts on these itself, whichever window is active. Doing it on both would be a surprise.
-        if (key is Packet or PrintScreen or LeftWin or RightWin or >= FirstMedia and <= LastMedia or <= 0 or >= 255) return false;
-        key = key switch
-        {
-            Shift => MapVirtualKeyW((uint)scan, 3) is var side and not 0 ? (int)side : 0xA0,
-            Ctrl => extended ? 0xA3 : 0xA2,
-            Alt => extended ? 0xA5 : 0xA4,
-            _ => key,
-        };
-        if (down) _copying.Offer();
-        _input.Add(new(InputKind.Key, key, scan, down, extended));
-        return true;
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _stop.Cancel(); _hook.Dispose(); _follow.Dispose(); _hint.Dispose(); _picture?.Dispose(); }
+        if (disposing) { _far.Dispose(); _hook.Dispose(); _follow.Dispose(); _hint.Dispose(); _picture?.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -430,7 +326,4 @@ sealed class DesktopForm : Form
     [DllImport("user32.dll")] static extern nint GetSystemMenu(nint hwnd, bool reset);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool AppendMenuW(nint menu, uint flags, nint id, string? text);
     [DllImport("user32.dll")] static extern uint CheckMenuItem(nint menu, uint id, uint check);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetPropW(nint hwnd, string name, nint value);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint RemovePropW(nint hwnd, string name);
-    [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint how);
 }
