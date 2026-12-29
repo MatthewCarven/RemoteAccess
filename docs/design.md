@@ -59,8 +59,7 @@ Not legal advice: this is what the sources say, read on 2026-12-20.
   list. Not checked: whether Microsoft's separate patent map names any.
 - Forwarding windows one by one isn't Microsoft's alone. [Xpra](https://github.com/Xpra-org/xpra/) does it in the open.
 - **"VNC" is a trademark** [claimed by RealVNC](https://www.realvnc.com/en/developer/docs/latest/legal/), and "Claude"
-  is Anthropic's. The folder
-  has dropped "VNC". Pick a name without "Claude" before publishing.
+  is Anthropic's. The published project is called RemoteAccess, with neither.
 
 So the rules for this project:
 
@@ -95,6 +94,11 @@ knows exactly which frame it got.
   picture holds only the part inside the work area, so that is where it is placed.
 - A minimised window can't be shown live by either route. Windows itself has only the last picture.
 - "Tell me which part changed" arrives in Windows build 26100. Here we compare pictures ourselves.
+
+- **Opacity.** A picture includes the transparency of single pixels and of a see-through colour, but not one opacity set for
+  the whole window. The host applies that, and skips windows at 0. NVIDIA's overlay is one: it covers the screen all the
+  time, and would arrive as solid black.
+- About one new mirror in 90 is refused because Windows hasn't noticed the helper yet. Trying again at the next refresh works.
 
 ## Windows: sending pictures
 
@@ -131,6 +135,20 @@ the model differs. "+copy" adds a perfect CopyRect for dragged windows, the best
 
 ## Security of the windows half
 
-There is **no encryption**. The host listens on 127.0.0.1 only, the viewer connects only there, and each run needs a
-fresh 128-bit token. Don't lift the address limit before encryption and pinned keys are in. Everything the viewer
+There is **no encryption** of our own. The host listens on 127.0.0.1 only, the viewer connects only there, and each run
+needs a fresh 128-bit token. Don't lift the address limit before encryption and pinned keys are in. Everything the viewer
 receives is bounds-checked, and the tests feed it 4,000 damaged updates.
+
+Between computers, SSH does the login and the encryption:
+
+```
+ cra-view --on  ---- ssh ---->  cra-host relay  ---- 127.0.0.1 ---->  cra-host --behind-ssh
+ (this computer)                (SSH's session, no desktop)           (the logged-on session)
+```
+
+- The relay reads the port and token from `cra-host.key`, beside the program. They never leave that computer. The file is as
+  private as the home folder it is in, and goes when the host ends.
+- SSH's own session can't see the desktop, so the relay has a scheduled task start the host in the logged-on session.
+- The host runs only while someone looks. A new viewer takes over from the last one, which may be a connection that died
+  without saying so.
+- Sending is paced, also within one big picture, so that a busy 4K desktop can't fill the network.

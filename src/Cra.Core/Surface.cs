@@ -42,6 +42,12 @@ public sealed class Surface
     public static bool IsValidSize(int width, int height) =>
         width is > 0 and <= MaxSide && height is > 0 and <= MaxSide && (long)width * height <= MaxPixels;
 
+    /// <summary>A premultiplied picture made fainter as a whole: 255 leaves it alone, 0 makes it vanish.</summary>
+    public static void Fade(ReadOnlySpan<byte> from, Span<byte> to, byte opacity)
+    {
+        for (int i = 0; i < from.Length; i++) to[i] = (byte)((from[i] * opacity + 127) / 255);
+    }
+
     public Span<byte> Row(int x, int y, int width) => Pixels.AsSpan(y * Stride + x * 4, width * 4);
 
     /// <summary>A new size that keeps whatever still fits at the top left, since resizing a window rarely changes that part.</summary>

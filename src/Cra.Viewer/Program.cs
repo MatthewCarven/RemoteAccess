@@ -11,6 +11,7 @@ static class Program
     static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args is ["--on", var computer]) { Application.Run(new DesktopForm(computer, 0, null)); return 0; }
         byte[] token;
         int port = Wire.DefaultPort;
         try
@@ -20,10 +21,10 @@ static class Program
         }
         catch (Exception e) when (e is FormatException or IndexOutOfRangeException)
         {
-            MessageBox.Show("Start cra-host first. It prints the command to run:\n\ncra-view <token> [port]", "cra-view");
+            MessageBox.Show("cra-view --on user@computer\n    shows another computer, through SSH\n\ncra-view <token> [port]\n    shows this one. Start cra-host first: it prints the command to run.", "cra-view");
             return 2;
         }
-        Application.Run(new DesktopForm(port, token));
+        Application.Run(new DesktopForm(null, port, token));
         return 0;
     }
 }
@@ -33,14 +34,20 @@ sealed class DesktopForm : Form
 {
     readonly Scene _scene = new();
     readonly CancellationTokenSource _stop = new();
+    readonly string _name;
     Bitmap? _screen;
     Surface? _composed;
     long _received;
     int _updates, _pending;
 
-    public DesktopForm(int port, byte[] token)
+    /// <summary>Where cra-host lives on the far computer, from the home folder SSH starts in. CRA_REMOTE_HOST overrides it.</summary>
+    static string RemoteProgram => Environment.GetEnvironmentVariable("CRA_REMOTE_HOST") is { Length: > 0 } path ? path : @"cra\cra-host.exe";
+
+    /// <param name="computer">user@computer to reach through SSH, or null for this computer, which needs the port and token.</param>
+    public DesktopForm(string? computer, int port, byte[]? token)
     {
-        Text = "cra-view: connecting";
+        _name = computer ?? "cra-view";
+        Text = $"{_name}: connecting";
         ClientSize = new Size(1280, 720);
         DoubleBuffered = true;
         ResizeRedraw = true;
@@ -50,12 +57,17 @@ sealed class DesktopForm : Form
             string ending;
             try
             {
-                await Task.Run(() => ViewerClient.RunAsync(port, token, _scene, Updated, _stop.Token));
+                await Task.Run(async () =>
+                {
+                    if (computer is null) { await ViewerClient.RunAsync(port, token!, _scene, Updated, _stop.Token); return; }
+                    await using var far = new SshStream(computer, RemoteProgram);
+                    await ViewerClient.RunAsync(far, null, _scene, Updated, _stop.Token);
+                });
                 ending = "disconnected";
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception e) when (e is IOException or ProtocolException or System.Net.Sockets.SocketException) { ending = e.Message; }
-            if (!IsDisposed) Text = $"cra-view: {ending}";
+            catch (Exception e) when (e is IOException or ProtocolException or System.Net.Sockets.SocketException or System.ComponentModel.Win32Exception) { ending = e.Message; }
+            if (!IsDisposed) Text = $"{_name}: {ending.ReplaceLineEndings(" ")}";
         };
         FormClosed += (_, _) => _stop.Cancel();
     }
@@ -103,7 +115,7 @@ sealed class DesktopForm : Form
         for (int y = 0; y < _screen.Height; y++)
             Marshal.Copy(_composed.Pixels, y * _composed.Stride, bits.Scan0 + y * bits.Stride, _composed.Stride);
         _screen.UnlockBits(bits);
-        Text = $"cra-view: {_updates:n0} updates, {_received / 1048576.0:n1} MB received";
+        Text = $"{_name}: {_updates:n0} updates, {_received / 1048576.0:n1} MB received";
         Invalidate();
     }
 

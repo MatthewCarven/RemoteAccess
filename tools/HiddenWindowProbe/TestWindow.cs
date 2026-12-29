@@ -16,7 +16,7 @@ sealed unsafe class TestWindow : IDisposable
     public int Painted => Volatile.Read(ref _painted) & 0xFFFF;
 
     /// <param name="menuLike">Gives it the styles menus and tooltips have, which Windows refuses to capture directly.</param>
-    /// <param name="glass">Its pixels carry their own transparency. It has no picture until FillGlass gives it one.</param>
+    /// <param name="glass">See-through: either FillGlass gives it pixels with their own transparency, or Fade sets one opacity for all of it. It shows nothing before that.</param>
     public TestWindow(string title, bool animate, bool menuLike = false, bool glass = false)
     {
         _animate = animate;
@@ -80,6 +80,9 @@ sealed unsafe class TestWindow : IDisposable
         Native.FillRect(dc, in r, brush);
         Native.DeleteObject(brush);
     }
+
+    /// <summary>Gives a glass window the ordinary picture, at one opacity.</summary>
+    public void Fade(byte opacity) => Native.SetLayeredWindowAttributes(Handle, 0, opacity, 2);
 
     /// <summary>Fills a glass window with one premultiplied colour, 0xAARRGGBB.</summary>
     public void FillGlass(int w, int h, uint colour)
@@ -172,6 +175,7 @@ static unsafe class Native
     [DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);
     [DllImport("user32.dll")] public static extern ushort RegisterClassW(in WndClass wc);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern nint CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint inst, nint param);
+    [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(nint hwnd, uint key, byte opacity, uint flags);
     [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(nint hwnd, nint screen, nint at, in Point size, nint dc, in Point from, uint key, in uint blend, uint flags);
     [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(nint hwnd, out uint key, out byte opacity, out uint uses);
     [DllImport("user32.dll")] public static extern bool DestroyWindow(nint hwnd);

@@ -19,6 +19,7 @@ using var target = new TestWindow("cra live target", animate: true);
 using var still = new TestWindow("cra live still", animate: false);
 using var menu = new TestWindow("cra live menu", animate: true, menuLike: true);
 using var glass = new TestWindow("cra live glass", animate: false, menuLike: true, glass: true);
+using var faded = new TestWindow("cra live faded", animate: false, menuLike: true, glass: true);
 const uint HalfBlue = 0x80000080;
 glass.FillGlass(100, 80, HalfBlue);
 target.ShowAtBottom(spot.X, spot.Y, W, H);
@@ -51,6 +52,15 @@ await using (var link = new Link())
     link.Read(s => Check($"a see-through one arrives just as see-through, with nothing of ours behind it ({Middle(Picture(s, glass)):X8})",
         Middle(Picture(s, glass)) == HalfBlue));
     glass.Dispose();
+
+    faded.Fade(128);
+    faded.ShowAtBottom(spot.X + 60, spot.Y + 60, 100, 80);
+    Check("a window faded as a whole arrives faded", await link.Until(s => Middle(Picture(s, faded)) == 0x80000053));      // half of the marker blue, A5
+    faded.Fade(64);
+    Check("fading it further reaches the viewer", await link.Until(s => Middle(Picture(s, faded)) == 0x40000029));
+    faded.Fade(0);
+    Check("at opacity 0 it isn't there at all", await link.Until(s => Find(s, faded) is null));
+    faded.Dispose();
 
     // This window repaints once per resize and then goes quiet, so a frame lost on the way would never be made up.
     foreach (var (name, w, h) in new[] { ("shrunk", W - 60, H - 50), ("grown", W + 30, H + 30), ("grown again", W + 40, H + 40) })

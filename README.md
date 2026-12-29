@@ -1,11 +1,12 @@
-# ClaudeRemoteAccess
+# RemoteAccess
 
 Remote access to Windows machines, in two halves:
 
 - **Consoles** (`cra`): consoles that stay open and are shared. Claude reads and types through commands while a person
   watches and types in an ordinary Windows Terminal tab. Works on this computer, and on others through SSH.
 - **Windows** (`cra-host`, `cra-view`): a remote desktop that sends each window's own picture, hidden parts included, so
-  moving a window or bringing it to the front costs a few bytes. View-only, and one computer only, for now.
+  moving a window or bringing it to the front costs a few bytes. View-only for now. Works on this computer, and on
+  others through SSH.
 
 Build and test everything from PowerShell 7 with `.\check.ps1`. Add `-NoWindows` to skip the checks that open windows.
 
@@ -51,7 +52,7 @@ a shell that's ready.
 
 **On another computer**, put `--on user@computer` first:
 
-    cra --on user@computer start desk --tab     a console on the desktop, watched in a tab here
+    cra --on user@computer start desk --tab     a console on that computer, watched in a tab here
 
 That computer needs an SSH server you can log in to with a key, `cra.exe` in a folder called `cra` in your home folder,
 and `cra serve` already running. It has no need of .NET: publish one self-contained file with
@@ -59,9 +60,9 @@ and `cra serve` already running. It has no need of .NET: publish one self-contai
     dotnet publish src/Cra.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o OUT
 
 SSH ends whatever was started in its session, so the server is started by a scheduled task that runs in the logged-on
-user's session, showing the same minimised window as here. On the desktop it's called "cra shared consoles", and runs at
-each logon. Logging off ends the server and its consoles. If the window was closed, this starts it again, typed **on the
-desktop** (here it says "The system cannot find the file specified"):
+user's session, showing the same minimised window as here. Matthew's desktop calls it "cra shared consoles" and runs it at
+each logon. Logging off ends the server and its consoles. If the window was closed, this starts it again, typed **on that
+computer** (here it says "The system cannot find the file specified"):
 
     Start-ScheduledTask "cra shared consoles"
 
@@ -70,6 +71,21 @@ Its SSH must run commands through cmd (the default), not PowerShell, which can m
 ## Windows
 
     .\try.ps1        shares this desktop with a viewer beside it; close the viewer to stop
+
+**Another computer's desktop**, view-only. `cra-view` is at `src\Cra.Viewer\bin\Release\net10.0-windows\cra-view.exe`:
+
+    cra-view --on user@computer
+
+Someone has to be logged on there. The host starts when you connect, shows a minimised window called "cra: showing this
+desktop to a viewer" for as long as you look, and ends 15 seconds after you leave. Closing that window stops the sharing.
+It sends at most 6 MB a second, so that it doesn't crowd out the rest of the network (`--limit` changes that).
+
+That computer needs the same SSH server, and `cra-host.exe` in the `cra` folder in your home folder. Publish it with the
+command above, with `src/Cra.HostApp` in place of `src/Cra.Cli`. Then make the task that starts it, in PowerShell there:
+
+    $do = New-ScheduledTaskAction -Execute cmd.exe -Argument "/c start `"cra`" /min `"$HOME\cra\cra-host.exe`" --behind-ssh"
+    $as = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive
+    Register-ScheduledTask "cra shared windows" -Action $do -Principal $as
 
 ## What's here
 

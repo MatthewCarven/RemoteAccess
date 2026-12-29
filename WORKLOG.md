@@ -135,7 +135,7 @@ the last thing about two sizes that had only been seen in a test.
 ## 2026-12-22: consoles on the desktop, over real SSH
 
 **Done**
-- Published `cra` as one self-contained file (37.7 MB, compressed), copied it to `cra` on the desktop at a capped
+- Published `cra` as one self-contained file (37.7 MB, compressed), copied it to `cra` in the home folder on the desktop at a capped
   7.5 MB/s, and checked its SHA-256 there.
 - The server can't be started over SSH, which ends everything it started. A scheduled task, "cra shared consoles", runs it in
   Matthew's logged-on session (session 1) in a minimised window, as on the laptop. No trigger yet; started on request.
@@ -191,3 +191,28 @@ Matthew ran `try.ps1` on the laptop and sent a screenshot. The app, its terminal
 
 **Not checked**
 - Coloured borders, menus, Chrome and video, and how the CPU copes when a lot is moving.
+
+## 2026-12-30, later: the desktop's windows, over SSH
+
+**Done**
+- `cra-view --on user@computer`. It runs `cra-host relay` there through SSH, as the consoles do. The relay has a scheduled task
+  start the host in the logged-on session, and joins the two. The host ends 15 s after the viewer leaves.
+- A cap of 6 MB/s. The desktop's screen is 4K, and more than about 8 MB/s on that link costs the laptop its internet.
+- A new viewer takes over from a silent one. Before, a dropped connection would have blocked the host for hours.
+- Installed on the desktop: `cra-host.exe` (44 MB, SHA-256 checked) and the task "cra shared windows", which has no trigger.
+- The project is public at github.com/MatthewCarven/RemoteAccess.
+
+**Found, and fixed**
+- NVIDIA's overlay covers the whole screen at opacity 0, and arrived as solid black: Windows leaves a window's overall opacity
+  out of its picture. It was at the bottom of the stack, so it only hid the empty desktop. The host now applies the opacity.
+- One mirror in about 90 was refused, which made a menu two seconds late. It now tries again at once: 0 of 748.
+
+**Checked**
+- 102 unit tests, five of them new for this. New live checks for faded windows. `check.ps1`: all passed.
+- From the laptop to the desktop: first picture after 3.9 to 4.4 s, all windows after 5.1 to 6.1 s, 0.4 MB. The host used 6% of
+  one core and 300 MB, listened on 127.0.0.1 only, and was gone afterwards with its key file. The console server kept running.
+- The desktop's taskbar, drawn here: right. The real viewer over SSH, minimised: 52 updates in 12 s, and it closed cleanly.
+
+**Not checked**
+- How it looks and feels in the real viewer, with a person at the keyboard. A busy 4K window, such as a video, on that link.
+- What it says when nobody is logged on there.

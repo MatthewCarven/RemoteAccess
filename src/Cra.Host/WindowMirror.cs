@@ -27,8 +27,12 @@ public sealed class WindowMirror : IDisposable
             int hr = DwmRegisterThumbnail(_helper, source, out _thumb);
             if (hr < 0) throw new COMException("This window can't be mirrored.", hr);
             if (!Fit()) throw new COMException("This window has nothing to mirror.");
-            DwmFlush();                             // the helper must be on the (cloaked) desktop before it can be captured
-            _capture = new WindowCapture(d3d, _helper);
+            for (int tries = 1; _capture is null; tries++)
+            {
+                DwmFlush();                         // the helper must be on the (cloaked) desktop before it can be captured
+                try { _capture = new WindowCapture(d3d, _helper); }
+                catch (ArgumentException) when (tries < 5) { }      // about one in 90 isn't there yet after a single refresh
+            }
         }
         catch { Dispose(); throw; }
     }

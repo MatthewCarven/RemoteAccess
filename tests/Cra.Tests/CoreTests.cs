@@ -186,6 +186,18 @@ public class CoreTests
     }
 
     [Fact]
+    public void Fading_a_picture_fades_its_colour_and_its_cover_alike()
+    {
+        byte[] from = [0, 0, 255, 255, 0, 0, 128, 128, 0, 0, 0, 0], to = new byte[12];        // solid red, half red, nothing
+        Surface.Fade(from, to, 128);
+        Assert.Equal([0, 0, 128, 128, 0, 0, 64, 64, 0, 0, 0, 0], to);
+        Surface.Fade(from, to, 255);
+        Assert.Equal(from, to);
+        Surface.Fade(from, to, 0);
+        Assert.Equal(new byte[12], to);
+    }
+
+    [Fact]
     public void A_maximised_window_sits_where_its_picture_belongs()
     {
         Rect monitor = new(0, 0, 1920, 1080), work = new(0, 0, 1920, 1040);
@@ -288,6 +300,102 @@ public class WireTests
         stop.Cancel();
         await running;
         Assert.Equal(0, ticks);
+    }
+
+    [Fact]
+    public async Task Sending_keeps_to_its_limit_even_within_one_message()
+    {
+        var pace = new Pace(1_000_000);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var sent = new MemoryStream();
+        byte[] message = new byte[400_000];
+        new Random(1).NextBytes(message);
+        await pace.WriteAsync(sent, message, default);
+        Assert.InRange(sent.Length / clock.Elapsed.TotalSeconds, 300_000, 1_150_000);       // slower is only a busy computer
+        Assert.Equal(message, sent.ToArray());
+    }
+
+    [Fact]
+    public async Task A_new_viewer_takes_over_from_one_that_went_silent()
+    {
+        int started = 0, ended = 0;
+        byte[] token = new byte[Wire.TokenBytes];
+        var server = new HostServer(0, token, () => { started++; return (() => Packed.Pack([0, 0, 0]), new Ending(() => ended++)); });
+        server.Listen();
+        using var stop = new CancellationTokenSource(20_000);
+        Task running = server.RunAsync(stop.Token);
+        async Task<System.Net.Sockets.TcpClient> Join()
+        {
+            var client = new System.Net.Sockets.TcpClient();
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, server.Port);
+            await Wire.SendAsync(client.GetStream(), (byte[])[.. "CRA\x01"u8, .. token], stop.Token);
+            await Wire.ReceiveAsync(client.GetStream(), 100, stop.Token);
+            return client;
+        }
+        using var silent = await Join();
+        using var next = await Join();
+        Assert.Equal((2, 1), (started, ended));
+        stop.Cancel();
+        await running;
+        Assert.Equal((2, 2), (started, ended));
+    }
+
+    sealed class Ending(Action then) : IDisposable { public void Dispose() => then(); }
+
+    [Fact]
+    public async Task A_host_behind_ssh_is_started_when_needed_and_leaves_when_alone()
+    {
+        string folder = Directory.CreateTempSubdirectory("cra-test-").FullName, key = Path.Combine(folder, "key");
+        try
+        {
+            File.WriteAllText(key, "1 " + new string('0', 32));                             // left behind by a host that was killed
+            var w = new FakeWindow(1, 300, 200, new(1));
+            w.Text();
+            byte[] token = new byte[Wire.TokenBytes];
+            new Random(1).NextBytes(token);
+            using var stop = new CancellationTokenSource(20_000);
+            Task? host = null;
+            int starts = 0;
+            void Start()
+            {
+                starts++;
+                var encoder = new SceneEncoder();
+                var server = new HostServer(0, token, () => (() => encoder.Encode([w.Info], new Dictionary<uint, Picture> { [1] = new(w.Picture.Pixels, 300, 200) }), new Nothing()))
+                    { LeaveAfter = TimeSpan.FromMilliseconds(700) };
+                server.Listen();
+                host = server.RunAsync(stop.Token);
+                HostRelay.WriteKey(key, server.Port, token);
+            }
+            // Two pipes stand in for ssh.
+            using var up = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out);
+            using var down = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In);
+            using var farIn = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.In, up.ClientSafePipeHandle);
+            using var farOut = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.Out, down.ClientSafePipeHandle);
+            Task relay = Task.Run(() => HostRelay.RunAsync(key, Start, farIn, farOut, stop.Token));
+
+            await Wire.SendAsync(up, (byte[])[.. "CRA\x01"u8, .. new byte[Wire.TokenBytes]], stop.Token);
+            var scene = new Scene();
+            scene.Apply(await Wire.ReceiveAsync(down, 1 << 24, stop.Token));
+            Assert.True(scene.PictureOf(1)!.Pixels.AsSpan().SequenceEqual(w.Picture.Pixels));
+            Assert.Equal(1, starts);
+            Assert.False(host!.IsCompleted);
+
+            up.Dispose();                                                                   // the viewer closes
+            await relay.WaitAsync(TimeSpan.FromSeconds(5));
+            await host.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(stop.IsCancellationRequested);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public async Task A_relay_says_why_when_it_cannot_help()
+    {
+        string nowhere = Path.Combine(Path.GetTempPath(), "cra-test-" + Guid.NewGuid());
+        Stream Hello(string magic) { var s = new MemoryStream([20, 0, 0, 0, .. System.Text.Encoding.Latin1.GetBytes(magic), .. new byte[16]]); return s; }
+        var never = await Assert.ThrowsAsync<IOException>(() => HostRelay.RunAsync(nowhere, () => { }, Hello("CRA\x01"), new MemoryStream(), default, 300));
+        Assert.Contains("logged on", never.Message);
+        await Assert.ThrowsAsync<ProtocolException>(() => HostRelay.RunAsync(nowhere, () => { }, Hello("CRA\x02"), new MemoryStream(), default, 300));
     }
 
     [Fact]

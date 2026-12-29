@@ -3,8 +3,11 @@ using Cra.Core;
 
 namespace Cra.Host;
 
-/// <summary>A top-level window as Windows reports it right now.</summary>
-public readonly record struct LiveWindow(nint Handle, nint Owner, string Title, Rect Bounds, WindowState State, bool Active);
+/// <summary>
+/// A top-level window as Windows reports it right now. Opacity is for the whole window. Captured pictures leave it out,
+/// so it has to be applied to them. Transparency of single pixels is already in the picture.
+/// </summary>
+public readonly record struct LiveWindow(nint Handle, nint Owner, string Title, Rect Bounds, WindowState State, bool Active, byte Opacity);
 
 public static unsafe class WindowList
 {
@@ -20,6 +23,11 @@ public static unsafe class WindowList
             if (pid == Environment.ProcessId && onlyProcess != pid || onlyProcess is { } only && pid != only) return true;
             // Cloaked means Windows is hiding it: another virtual desktop, or a suspended Store app.
             if (DwmGetWindowAttribute(hwnd, 14, out int cloaked, 4) >= 0 && cloaked != 0) return true;
+
+            // Overlays such as NVIDIA's cover the whole screen all the time, at opacity 0.
+            byte opacity = 255;
+            if ((GetWindowLongW(hwnd, -20) & 0x00080000) != 0 && GetLayeredWindowAttributes(hwnd, out uint _, out byte set, out uint uses) && (uses & 2) != 0) opacity = set;
+            if (opacity == 0) return true;
 
             bool minimised = IsIconic(hwnd);
             RawRect r;
@@ -41,7 +49,7 @@ public static unsafe class WindowList
             var text = stackalloc char[512];
             int length = InternalGetWindowText(hwnd, text, 512);                // never sends a message, so a hung app can't block us
             found.Add(new(hwnd, GetWindow(hwnd, 4), new string(text, 0, length), bounds,
-                minimised ? WindowState.Minimised : maximised ? WindowState.Maximised : WindowState.Normal, hwnd == active));
+                minimised ? WindowState.Minimised : maximised ? WindowState.Maximised : WindowState.Normal, hwnd == active, opacity));
             return true;
         }, 0);
         return found;
@@ -62,6 +70,8 @@ public static unsafe class WindowList
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, nint l);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(nint hwnd, int which);
+    [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(nint hwnd, out uint key, out byte opacity, out uint uses);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint GetPropW(nint hwnd, string name);
     [DllImport("user32.dll")] static extern bool IsZoomed(nint hwnd);
     [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint hwnd, uint otherwise);
@@ -91,6 +101,8 @@ public sealed class HostEngine(int? onlyProcess = null) : IDisposable
         public WindowMirror? Mirror;
         public readonly WindowFrame Frame = new();
         public bool Fresh;
+        public byte Opacity = 255;
+        public byte[] Faded = [];
         public int RetryIn;
 
         public void Stop()
@@ -141,10 +153,18 @@ public sealed class HostEngine(int? onlyProcess = null) : IDisposable
         foreach (var w in live)
         {
             var t = _tracked[w.Handle];
+            if (w.Opacity != t.Opacity) (t.Opacity, t.Fresh) = (w.Opacity, true);
             if (!t.Fresh || !Surface.IsValidSize(t.Frame.Width, t.Frame.Height)) continue;
             long size = (long)t.Frame.Width * t.Frame.Height;
             if (pictures.Count > 0 && pixels + size > PixelBudget) continue;
-            pictures[t.Id] = new(t.Frame.Pixels, t.Frame.Width, t.Frame.Height);
+            byte[] picture = t.Frame.Pixels;
+            if (t.Opacity < 255)
+            {
+                if (t.Faded.Length != picture.Length) t.Faded = new byte[picture.Length];
+                Surface.Fade(picture, t.Faded, t.Opacity);
+                picture = t.Faded;
+            }
+            pictures[t.Id] = new(picture, t.Frame.Width, t.Frame.Height);
             pixels += size;
             t.Fresh = false;
         }

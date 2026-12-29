@@ -11,7 +11,7 @@ $win = 'bin\Release\net10.0-windows10.0.19041.0'
 $failed = @()
 
 Push-Location -LiteralPath $root                # so global.json picks the SDK
-try { dotnet build "$root\ClaudeRemoteAccess.slnx" -c Release -nologo *> "$logs\build.log"; $code = $LASTEXITCODE } finally { Pop-Location }
+try { dotnet build "$root\RemoteAccess.slnx" -c Release -nologo *> "$logs\build.log"; $code = $LASTEXITCODE } finally { Pop-Location }
 if ($code -ne 0) {
     Get-Content "$logs\build.log" | Where-Object { $_ -match 'error' } | Sort-Object -Unique | Select-Object -First 30
     "BUILD FAILED"; exit 1
