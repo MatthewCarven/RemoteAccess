@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="..\Cra.Host\WindowsClipboard.cs" Link="WindowsClipboard.cs" />
     <ProjectReference Include="..\Cra.Core\Cra.Core.csproj" />
+    <InternalsVisibleTo Include="ViewerCheck" />
   </ItemGroup>
 </Project>

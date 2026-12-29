@@ -103,6 +103,64 @@ public class InputTests
         Assert.Equal(default, new Fit(new(0, 0, 100, 100), 0, 0).Shown);            // minimised
     }
 
+    [Fact]
+    public void At_actual_size_every_pixel_is_its_own_and_what_you_point_at_stays_put()
+    {
+        foreach (var desktop in new Rect[] { new(0, 0, 3840, 2160), new(-1920, 100, 3840, 2160) })
+        {
+            var whole = new Fit(desktop, 1600, 900);
+            foreach (var (x, y) in new[] { (800, 450), (700, 300), (1500, 720), (0, 0), (1599, 0), (0, 899), (1599, 899) })
+            {
+                var actual = whole.Switched(x, y);
+                Assert.True(actual.Actual);
+                Assert.Equal(new(0, 0, 1600, 900), actual.Shown);
+                Assert.Equal(whole.ToDesktop(x, y), actual.ToDesktop(x, y));
+                var (left, top) = actual.ToDesktop(0, 0);
+                Assert.Equal((left + 7, top + 9), actual.ToDesktop(7, 9));
+                Assert.Equal(actual.Part, actual.Part.Intersect(desktop));
+                Assert.Equal(desktop, actual.Switched(5, 5).Part);
+            }
+        }
+        // Beside the picture there is nothing to keep in place, but the view still stays on the desktop.
+        Assert.Equal(0, new Fit(new(0, 0, 3840, 2160), 1900, 1000).Switched(0, 500).Part.X);
+    }
+
+    [Fact]
+    public void The_view_moves_as_far_as_the_desktop_goes()
+    {
+        var view = new Fit(new(-1920, 100, 3840, 2160), 1900, 1000, Actual: true);
+        Assert.Equal(new(-1920, 100, 1900, 1000), view.Part);
+        Assert.Equal(new(-1910, 120, 1900, 1000), view.Moved(10, 20).Part);
+        var end = view.Moved(99999, 99999);
+        Assert.Equal((1920, 2260), (end.Part.Right, end.Part.Bottom));
+        Assert.Equal(end.Part with { X = end.Part.X - 1 }, end.Moved(-1, 5).Part);              // no slack to take up first
+        Assert.Equal(view.Part, view.Moved(-5, -5).Part);
+
+        var grown = end with { Width = 2500, Height = 1500 };                                   // the window was made larger
+        Assert.Equal((1920, 2260, 2500, 1500), (grown.Part.Right, grown.Part.Bottom, grown.Part.Width, grown.Part.Height));
+
+        var roomy = new Fit(new(0, 0, 800, 600), 1000, 1000, Actual: true).Moved(50, 50);
+        Assert.Equal((new(0, 0, 800, 600), new(100, 200, 800, 600)), (roomy.Part, roomy.Shown));
+        Assert.False(roomy.Cramped);
+        Assert.True(view.Cramped);
+        Assert.Equal(default, (view with { Width = 0, Height = 0 }).Shown);                     // minimised
+    }
+
+    [Fact]
+    public void Only_a_pointer_near_an_edge_pulls_the_view_and_the_nearer_the_faster()
+    {
+        var view = new Fit(new(0, 0, 3840, 2160), 1900, 1000, Actual: true);
+        for (int x = 64; x < 1836; x += 4) Assert.Equal(default, view.Pull(x, 500));
+        for (int y = 64; y < 936; y += 4) Assert.Equal(default, view.Pull(950, y));
+        for (int x = 1836; x < 1899; x++) Assert.True(view.Pull(x + 1, 500).Right > view.Pull(x, 500).Right);
+        for (int y = 63; y > 0; y--) Assert.True(view.Pull(950, y - 1).Down < view.Pull(950, y).Down);
+        Assert.Equal((3000, -3000), view.Pull(1899, 0));
+        Assert.Equal((3000, -3000), view.Pull(5000, -5000));                                    // dragged out of the window
+        Assert.InRange(view.Pull(1845, 500).Right, 1, 100);                                     // just inside: slow enough to click
+        Assert.Equal(default, (view with { Actual = false }).Pull(0, 0));
+        Assert.Equal(default, (view with { Width = 60 }).Pull(30, 500));                        // even a tiny window has a middle
+    }
+
     [Theory]
     [InlineData(8, 6, 4, 3)]
     [InlineData(100, 70, 33, 23)]

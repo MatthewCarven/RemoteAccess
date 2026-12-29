@@ -31,7 +31,9 @@
    - [ ] Updating it means closing its consoles, as here. Rename the running file aside, and pick up the new one at the next start?
    - [ ] A `cra` command to copy itself to another computer and check the copy, instead of my scp and hash by hand.
 2. [x] **Windows from the desktop** (2026-12-30), through a relay over SSH. Its task is "cra shared windows".
-   - [ ] A 4K desktop shrunk to fit a laptop is hard to read. Actual size with panning, or just one window at a time?
+   - [x] A 4K desktop shrunk to fit a laptop is hard to read. Actual size, with the view following the mouse (2026-12-30).
+   - [ ] Matthew to try it by hand: is the edge wide enough, and the speed right? `Fit.Pull` in `View.cs` has both numbers.
+   - [ ] Follow the typing too, when the caret leaves the part on show. Remember the choice for next time. Full screen.
    - [ ] Reconnect by itself after the network drops.
    - [ ] It takes 4 s to connect. Most of that is starting the host.
 3. [x] **Mouse and keyboard** for the windows half (2026-12-30). Windows are raised, moved, resized and closed as usual, with them.

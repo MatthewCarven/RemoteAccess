@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -10,6 +11,7 @@ namespace Cra.Viewer;
 /// <summary>
 /// Shows the host's desktop, drawn here from the windows' own pictures, and passes on the mouse and keyboard while it is
 /// the active window. The drawing happens on another thread: a 4K desktop would hold up the mouse.
+/// It shows the whole desktop, or a part at actual size that follows the mouse. Ctrl+Alt+Enter switches.
 /// </summary>
 sealed class DesktopForm : Form
 {
@@ -20,9 +22,14 @@ sealed class DesktopForm : Form
     string _name;
     readonly bool _viewOnly;
     readonly ViewerCopying _copying;
+    readonly System.Windows.Forms.Timer _follow = new() { Interval = 15 };
+    readonly Stopwatch _followed = new();
+    readonly Lock _looking = new();
     Bitmap? _picture;
-    Fit _fit;
-    long _view;                 // the window's size, for the drawing thread: width in the high half
+    Fit _fit;                   // what the picture shows
+    Fit _wanted;                // what the drawing thread should show next. Its desktop may be out of date
+    double _leftOverX, _leftOverY;
+    Point? _mouse;              // where in this window, while it is there
     long _received;
     int _updates, _copies;
     bool _control, _inFront, _typedWithoutKey;
@@ -63,12 +70,16 @@ sealed class DesktopForm : Form
             if (!IsDisposed) Text = _name;
         };
         FormClosed += (_, _) => _stop.Cancel();
+        _follow.Tick += (_, _) => Follow();
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         SetPropW(Handle, Wire.ViewerMark, 1);
+        nint menu = GetSystemMenu(Handle, false);
+        AppendMenuW(menu, 0x800 /* MF_SEPARATOR */, 0, null);
+        AppendMenuW(menu, 0, SwitchCommand, "Actual size\tCtrl+Alt+Enter");
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
@@ -96,45 +107,73 @@ sealed class DesktopForm : Form
     protected override void OnClientSizeChanged(EventArgs e)
     {
         base.OnClientSizeChanged(e);
-        Interlocked.Exchange(ref _view, (long)ClientSize.Width << 32 | (uint)ClientSize.Height);
+        lock (_looking) _wanted = _wanted with { Width = ClientSize.Width, Height = ClientSize.Height };
         if (IsHandleCreated) Changed();
+    }
+
+    void Switch()
+    {
+        var at = _mouse ?? new(ClientSize.Width / 2, ClientSize.Height / 2);
+        lock (_looking) _wanted = Seen.Switched(at.X, at.Y);
+        CheckMenuItem(GetSystemMenu(Handle, false), SwitchCommand, _wanted.Actual ? 8u : 0);
+        _follow.Enabled = _wanted.Actual;
+        Changed();
+    }
+
+    // At actual size, a pointer near an edge pulls the view along, also while it rests there or drags something.
+    void Follow()
+    {
+        double seconds = Math.Min(0.1, _followed.Elapsed.TotalSeconds);
+        _followed.Restart();
+        if (!_inFront || _mouse is not { } at) return;
+        lock (_looking)
+        {
+            var from = _wanted with { Desktop = _fit.Desktop };
+            var (right, down) = from.Pull(at.X, at.Y);
+            (_leftOverX, _leftOverY) = (right == 0 ? 0 : _leftOverX + right * seconds, down == 0 ? 0 : _leftOverY + down * seconds);
+            var to = from.Moved((int)_leftOverX, (int)_leftOverY);
+            (_leftOverX, _leftOverY) = (_leftOverX - (int)_leftOverX, _leftOverY - (int)_leftOverY);
+            if (to.Part == from.Part) return;
+            _wanted = to;
+        }
+        Changed();
     }
 
     async Task DrawAsync()
     {
-        Surface? whole = null;
+        Surface? part = null;
         uint[] small = [];
         try
         {
             while (true)
             {
                 await _changed.WaitAsync(_stop.Token);
-                long view = Interlocked.Read(ref _view);
                 Fit fit;
+                lock (_looking) fit = _wanted;
                 PointerShape pointer;
                 bool controllable;
                 lock (_scene)
                 {
                     var area = _scene.Desktop;
                     (pointer, controllable) = (_scene.Pointer, _scene.Controllable);
-                    fit = new Fit(area, (int)(view >> 32), (int)view);
-                    if (!fit.Shown.IsEmpty)
+                    fit = fit with { Desktop = area };
+                    if (fit.Part is { IsEmpty: false } p)
                     {
-                        if (whole is null || whole.Width != area.Width || whole.Height != area.Height) whole = new Surface(area.Width, area.Height);
-                        _scene.Compose(whole, area.X, area.Y);
+                        if (part is null || part.Width != p.Width || part.Height != p.Height) part = new Surface(p.Width, p.Height);
+                        _scene.Compose(part, p.X, p.Y);
                     }
                 }
                 Bitmap? picture = null;
                 if (!fit.Shown.IsEmpty)             // it is while minimised
                 {
                     int w = fit.Shown.Width, h = fit.Shown.Height;
-                    if (w < whole!.Width && h < whole.Height)
+                    if (w < part!.Width && h < part.Height)
                     {
                         if (small.Length < w * h) small = new uint[w * h];
-                        Shrink.Average(whole, small, w, h);
+                        Shrink.Average(part, small, w, h);
                         picture = ToBitmap(MemoryMarshal.AsBytes(small.AsSpan(0, w * h)), w, h);
                     }
-                    else picture = ToBitmap(whole.Pixels, whole.Width, whole.Height);       // enlarged while painting
+                    else picture = ToBitmap(part.Pixels, part.Width, part.Height);          // enlarged while painting, if need be
                 }
                 try { BeginInvoke(() => Show(picture, fit, pointer, controllable)); }
                 catch (InvalidOperationException) { picture?.Dispose(); return; }           // closing
@@ -158,9 +197,12 @@ sealed class DesktopForm : Form
         if (IsDisposed || _stop.IsCancellationRequested) { picture?.Dispose(); return; }
         if (picture is not null)
         {
+            var before = Seen.Part;
             _picture?.Dispose();
             (_picture, _fit) = (picture, fit);
             Invalidate();
+            // The mouse stood still, but something else is under it now.
+            if (_control && _inFront && _mouse is { } at && Seen.Part != before) SendMouse(at);
         }
         if (controllable && !_viewOnly && !_control)
         {
@@ -175,13 +217,17 @@ sealed class DesktopForm : Form
             PointerShape.No => Cursors.No, PointerShape.Hand => Cursors.Hand, PointerShape.Busy => Cursors.AppStarting,
             PointerShape.Help => Cursors.Help, _ => Cursors.Default,
         };
-        Text = $"{_name}{(_control ? "" : " (view-only)")}: {_updates:n0} updates, {_received / 1048576.0:n1} MB received{(_copying.Note.Length > 0 ? $" - {_copying.Note}" : "")}";
+        string size = _fit.Actual ? " - Ctrl+Alt+Enter for the whole desktop" : _fit.Cramped ? " - Ctrl+Alt+Enter for actual size" : "";
+        Text = $"{_name}{(_control ? "" : " (view-only)")}: {_updates:n0} updates, {_received / 1048576.0:n1} MB received{size}{(_copying.Note.Length > 0 ? $" - {_copying.Note}" : "")}";
     }
+
+    /// <summary>How the picture is on the window now. A resize stretches it until the next one, but not at actual size.</summary>
+    internal Fit Seen => _fit.Actual ? _fit : _fit with { Width = ClientSize.Width, Height = ClientSize.Height };
 
     protected override void OnPaint(PaintEventArgs e)
     {
         if (_picture is null) return;
-        var at = new Fit(_fit.Desktop, ClientSize.Width, ClientSize.Height).Shown;
+        var at = Seen.Shown;
         e.Graphics.InterpolationMode = at.Width < _picture.Width ? InterpolationMode.Bilinear : InterpolationMode.NearestNeighbor;
         e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
         e.Graphics.DrawImage(_picture, new Rectangle(at.X, at.Y, at.Width, at.Height));
@@ -189,9 +235,9 @@ sealed class DesktopForm : Form
 
     // ---- Mouse and keyboard
 
-    void SendMouse(MouseEventArgs e)
+    void SendMouse(Point at)
     {
-        var (x, y) = new Fit(_fit.Desktop, ClientSize.Width, ClientSize.Height).ToDesktop(e.X, e.Y);
+        var (x, y) = Seen.ToDesktop(at.X, at.Y);
         _input.Add(new(InputKind.Move, x, y));
     }
 
@@ -200,19 +246,30 @@ sealed class DesktopForm : Form
         int button = e.Button switch { MouseButtons.Left => 0, MouseButtons.Right => 1, MouseButtons.Middle => 2, MouseButtons.XButton1 => 3, MouseButtons.XButton2 => 4, _ => -1 };
         if (!_control || button < 0) return;
         if (down) _copying.Offer();
-        SendMouse(e);
+        SendMouse(e.Location);
         _input.Add(new(InputKind.Button, button, Flag: down));
     }
 
     // Passing over the window on the way to something else shouldn't move anything there.
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (_control && _inFront) SendMouse(e); }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        _mouse = e.Location;
+        if (_control && _inFront) SendMouse(e.Location);
+    }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (!Capture) _mouse = null; }       // a drag may go outside
     protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); SendButton(e, true); }
-    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); SendButton(e, false); }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        SendButton(e, false);
+        if (MouseButtons == MouseButtons.None && !ClientRectangle.Contains(e.Location)) _mouse = null;
+    }
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
         if (!_control) return;
-        SendMouse(e);
+        SendMouse(e.Location);
         _input.Add(new(InputKind.Wheel, e.Delta));
     }
 
@@ -237,6 +294,12 @@ sealed class DesktopForm : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg is 0x0100 or 0x0104 && (int)m.WParam == 0x0D && (ModifierKeys & (Keys.Control | Keys.Alt)) == (Keys.Control | Keys.Alt))
+        {
+            if (((long)m.LParam >> 30 & 1) == 0) Switch();                              // not again while it is held
+            return;
+        }
+        if (m.Msg == 0x0112 && ((int)m.WParam & 0xFFF0) == SwitchCommand) { Switch(); return; }     // WM_SYSCOMMAND
         if (_control)
             switch (m.Msg)
             {
@@ -274,10 +337,14 @@ sealed class DesktopForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _stop.Cancel(); _picture?.Dispose(); }
+        if (disposing) { _stop.Cancel(); _follow.Dispose(); _picture?.Dispose(); }
         base.Dispose(disposing);
     }
 
+    internal const int SwitchCommand = 0x10;
+    [DllImport("user32.dll")] static extern nint GetSystemMenu(nint hwnd, bool reset);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool AppendMenuW(nint menu, uint flags, nint id, string? text);
+    [DllImport("user32.dll")] static extern uint CheckMenuItem(nint menu, uint id, uint check);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetPropW(nint hwnd, string name, nint value);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint RemovePropW(nint hwnd, string name);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint how);

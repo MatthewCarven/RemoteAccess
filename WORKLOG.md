@@ -285,3 +285,22 @@ Matthew then tried it by hand: "That seems to work well". No details yet on game
 
 **Not checked**
 - Show Desktop, slide shows, animated wallpapers, and Windows 24H2.
+
+## 2026-12-30, later: actual size
+
+**Done**
+- Ctrl+Alt+Enter, or the title bar's menu, switches the viewer between the whole desktop and actual size. The view follows the mouse
+  when that is near an edge, also while dragging outside the window. Only the viewer changed, so the desktop needed nothing.
+- `tools/ViewerCheck`, part of `check.ps1`: the viewer's own window against a pretend 4K host, in the hidden window station. It is the
+  first automatic check of the viewer: every painted pixel, the mouse's place, the keys.
+
+**Found, and fixed**
+- In the first version, a drag held still outside the window could stop pulling the view. Seen in the hidden station.
+
+**Checked**
+- 129 unit tests, 3 of them new, and `check.ps1`: all passed, in 39 s.
+- The real viewer on the desktop over SSH, looking only: actual size in 62 ms, back in 103 ms.
+- GDI+ paints one shade, 0D0B0C, as if it were see-through, so it comes out black. Nobody can see that. Left alone.
+
+**Not checked**
+- How it feels by hand on the real desktop.

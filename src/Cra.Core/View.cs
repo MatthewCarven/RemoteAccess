@@ -2,29 +2,86 @@ using System.Runtime.InteropServices;
 
 namespace Cra.Core;
 
-/// <summary>Where the far desktop sits inside the viewer's window: as large as fits, in the middle.</summary>
-public readonly record struct Fit(Rect Desktop, int Width, int Height)
+/// <summary>
+/// Where the far desktop sits inside the viewer's window: all of it, as large as fits, or only a part at actual size.
+/// Either way it is in the middle if there is room to spare.
+/// </summary>
+/// <param name="X">At actual size, the desktop's column at the window's left edge, counted from the desktop's own.</param>
+/// <param name="Y">The same for the row at the top.</param>
+public readonly record struct Fit(Rect Desktop, int Width, int Height, bool Actual = false, int X = 0, int Y = 0)
 {
     double Scale => Math.Min((double)Width / Desktop.Width, (double)Height / Desktop.Height);
 
-    public Rect Shown
+    /// <summary>The part of the desktop on show, in the desktop's own pixels.</summary>
+    public Rect Part
     {
         get
         {
             if (Desktop.IsEmpty || Width <= 0 || Height <= 0) return default;
-            int w = Math.Max(1, (int)Math.Round(Desktop.Width * Scale)), h = Math.Max(1, (int)Math.Round(Desktop.Height * Scale));
+            if (!Actual) return Desktop;
+            int w = Math.Min(Width, Desktop.Width), h = Math.Min(Height, Desktop.Height);
+            return new(Desktop.X + Math.Clamp(X, 0, Desktop.Width - w), Desktop.Y + Math.Clamp(Y, 0, Desktop.Height - h), w, h);
+        }
+    }
+
+    /// <summary>Where that part goes in the window.</summary>
+    public Rect Shown
+    {
+        get
+        {
+            var part = Part;
+            if (part.IsEmpty) return default;
+            int w = Actual ? part.Width : Math.Max(1, (int)Math.Round(Desktop.Width * Scale));
+            int h = Actual ? part.Height : Math.Max(1, (int)Math.Round(Desktop.Height * Scale));
             return new((Width - w) / 2, (Height - h) / 2, w, h);
         }
     }
 
+    /// <summary>The desktop is too big to be seen whole at actual size.</summary>
+    public bool Cramped => Width < Desktop.Width || Height < Desktop.Height;
+
     /// <summary>The desktop's own pixel under a point in the window. Points beside the picture count as its nearest edge.</summary>
     public (int X, int Y) ToDesktop(int x, int y)
     {
-        var s = Shown;
+        Rect s = Shown, part = Part;
         if (s.IsEmpty) return (Desktop.X, Desktop.Y);
-        return (Desktop.X + Along(x - s.X, s.Width, Desktop.Width), Desktop.Y + Along(y - s.Y, s.Height, Desktop.Height));
+        return (part.X + Along(x - s.X, s.Width, part.Width), part.Y + Along(y - s.Y, s.Height, part.Height));
 
         static int Along(int at, int shown, int whole) => (int)Math.Clamp((at + 0.5) * whole / shown, 0, whole - 1);
+    }
+
+    /// <summary>The other way of looking. Going to actual size, what is under this point of the window stays there if it can.</summary>
+    public Fit Switched(int x, int y)
+    {
+        if (Actual) return this with { Actual = false };
+        var (dx, dy) = ToDesktop(x, y);
+        return (this with { Actual = true, X = dx - Desktop.X - x, Y = dy - Desktop.Y - y }).Moved(0, 0);
+    }
+
+    /// <summary>At actual size, the view moved over the desktop, but never past its edges.</summary>
+    public Fit Moved(int right, int down)
+    {
+        var part = Part;
+        if (!Actual || part.IsEmpty) return this;
+        part = (this with { X = part.X - Desktop.X + right, Y = part.Y - Desktop.Y + down }).Part;
+        return this with { X = part.X - Desktop.X, Y = part.Y - Desktop.Y };
+    }
+
+    /// <summary>
+    /// How fast the view should follow a pointer at this point, in pixels a second. In the middle it stands still. Near an
+    /// edge it goes that way, slowly at first, so that a small target there can still be hit.
+    /// </summary>
+    public (double Right, double Down) Pull(int x, int y)
+    {
+        const int Edge = 64, Fastest = 3000;
+        return Actual && !Part.IsEmpty ? (Along(x, Width), Along(y, Height)) : default;
+
+        static double Along(int at, int length)
+        {
+            double edge = Math.Min(Edge, length / 6.0), deep = at < edge ? at - edge : Math.Max(0, at - (length - 1 - edge));
+            deep = Math.Clamp(deep / edge, -1, 1);
+            return deep * Math.Abs(deep) * Fastest;
+        }
     }
 }
 

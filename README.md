@@ -80,6 +80,10 @@ While the viewer is the active window, everything you type goes there, Alt+F4 in
 Ctrl+Alt+Del, Print Screen and the volume and media keys stay here. Click another window, or Alt+Tab, to leave: whatever
 you were holding down is let go over there. UAC prompts and the lock screen can't be seen or used.
 
+**Actual size.** The whole desktop is shrunk to fit your window. Ctrl+Alt+Enter switches to actual size and back, and so does
+"Actual size" in the menu you get by right-clicking the title bar. What you point at stays under the mouse. To see more, move
+the mouse near an edge: the view goes that way, faster the closer you are.
+
 The wallpaper and desktop icons come after the windows, from the top down. With a detailed 4K wallpaper that takes about 2 s.
 
 **Copy and paste** works both ways, for plain text up to 1 MB. Text you copied here goes over when you use the viewer.

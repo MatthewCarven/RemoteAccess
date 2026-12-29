@@ -169,6 +169,11 @@ Between computers, SSH does the login and the encryption:
 - The host remembers what a viewer holds down, and lets go of it when the viewer goes inactive or away. If Alt is among it,
   an unassigned key is tapped first, or letting go would open a menu.
 - The host sends the pointer's shape, not a picture of it. The viewer uses its own pointer, so it never lags.
+- **Actual size** happens in the viewer alone. The host doesn't know, and sends the same. The viewer has every pixel already, so
+  switching costs no data. It draws only the part on show.
+- The view moves only while the mouse is within 64 pixels of an edge, at up to 3,000 pixels a second, growing with the square of how
+  close it is. Moving with every step of the mouse would show it all sooner, but each step would then skip pixels over there.
+- When the view moves under a mouse that stands still, the viewer sends the mouse's new place. A drag can go on outside the window.
 - **Copy and paste** is plain text, up to 1 MB. The viewer offers what is on its clipboard when it becomes active and before
   each click and key, so the text always gets there ahead of the Ctrl+V. The host sends what was copied while the viewer
   was in use, or within 2 s after, and nothing older. What came from the other side is never sent back.
