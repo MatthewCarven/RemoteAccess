@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using Cra.Core;
 
@@ -6,9 +7,11 @@ namespace Cra.Host;
 /// <summary>
 /// A top-level window as Windows reports it right now. Opacity is for the whole window. Captured pictures leave it out,
 /// so it has to be applied to them. Transparency of single pixels is already in the picture.
-/// Wallpaper means the window behind all others, with the wallpaper and the desktop icons.
+/// Wallpaper means the window behind all others, with the wallpaper and the desktop icons. Shell means that, the taskbar, and
+/// layers that only decorate the screen: things that belong to a desktop, and aren't windows on it.
+/// Owner is the window it belongs to, if that is in the list too.
 /// </summary>
-public readonly record struct LiveWindow(nint Handle, nint Owner, string Title, Rect Bounds, WindowState State, bool Active, byte Opacity, bool Wallpaper);
+public readonly record struct LiveWindow(nint Handle, nint Owner, string Title, Rect Bounds, WindowState State, bool Active, byte Opacity, bool Wallpaper, WindowKind Kind, bool Shell);
 
 public static unsafe class WindowList
 {
@@ -28,7 +31,8 @@ public static unsafe class WindowList
 
             // Overlays such as NVIDIA's cover the whole screen all the time, at opacity 0.
             byte opacity = 255;
-            if ((GetWindowLongW(hwnd, -20) & 0x00080000) != 0 && GetLayeredWindowAttributes(hwnd, out uint _, out byte set, out uint uses) && (uses & 2) != 0) opacity = set;
+            int style = GetWindowLongW(hwnd, -16), extra = GetWindowLongW(hwnd, -20);
+            if ((extra & 0x00080000) != 0 && GetLayeredWindowAttributes(hwnd, out uint _, out byte set, out uint uses) && (uses & 2) != 0) opacity = set;
             if (opacity == 0) return true;
 
             bool minimised = IsIconic(hwnd);
@@ -49,16 +53,45 @@ public static unsafe class WindowList
                 bounds = bounds.WhenMaximised(screen.Monitor.ToRect(), screen.Work.ToRect());
 
             // The wallpaper and icons are in Progman, or, after Task View or Show Desktop, in WorkerW windows of the same program.
-            var name = stackalloc char[16];
-            bool wallpaper = hwnd == shell || pid == shellPid && new ReadOnlySpan<char>(name, GetClassNameW(hwnd, name, 16)) is "WorkerW";
+            var name = stackalloc char[32];
+            var type = new ReadOnlySpan<char>(name, GetClassNameW(hwnd, name, 32));
+            bool wallpaper = hwnd == shell || pid == shellPid && type is "WorkerW";
+
+            // The taskbar goes by the same rules when it decides what gets a button.
+            const int Caption = 0x00C00000, AppWindow = 0x00040000, Tool = 0x80, NoActivate = 0x08000000, ClickThrough = 0x20;
+            nint owner = GetWindow(hwnd, 4);
+            var kind = (extra & AppWindow) != 0 || owner == 0 && (extra & (Tool | NoActivate)) == 0 && type is not "Windows.UI.Core.CoreWindow" ? WindowKind.Window     // that one is the Start menu and the like
+                : (extra & (NoActivate | ClickThrough)) == 0 && ((style & Caption) == Caption || hwnd == active) ? WindowKind.Dialog : WindowKind.Popup;
+            bool decor = wallpaper || type is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" || owner == 0 && kind == WindowKind.Popup && (extra & ClickThrough) != 0;
 
             var text = stackalloc char[512];
             int length = InternalGetWindowText(hwnd, text, 512);                // never sends a message, so a hung app can't block us
-            found.Add(new(hwnd, GetWindow(hwnd, 4), new string(text, 0, length), bounds,
-                minimised ? WindowState.Minimised : maximised ? WindowState.Maximised : WindowState.Normal, hwnd == active, opacity, wallpaper));
+            found.Add(new(hwnd, owner, new string(text, 0, length), bounds,
+                minimised ? WindowState.Minimised : maximised ? WindowState.Maximised : WindowState.Normal, hwnd == active, opacity, wallpaper, kind, decor));
             return true;
         }, 0);
+
+        for (int i = 0; i < found.Count; i++)
+            if (found[i] is { Kind: not WindowKind.Window } w)
+            {
+                var owner = OwnerOf(w, found);
+                // The Start button is a window of its own, on the taskbar.
+                found[i] = w with { Owner = owner.Handle, Shell = w.Shell || owner.Shell && w.Bounds.Intersect(owner.Bounds) == w.Bounds };
+            }
         return found;
+    }
+
+    static LiveWindow OwnerOf(LiveWindow w, List<LiveWindow> all)
+    {
+        nint owner = w.Owner;
+        for (int steps = 0; steps < 16 && owner != 0; steps++, owner = GetWindow(owner, 4))         // some belong to a hidden window, which belongs to a visible one
+            if (all.Find(o => o.Handle == owner) is { Handle: not 0 } found) return found;
+        if (w.Kind != WindowKind.Popup) return default;
+        // Menus often don't say whose they are, but their thread knows.
+        var thread = new ThreadInfo { Size = sizeof(ThreadInfo) };
+        if (!GetGUIThreadInfo(GetWindowThreadProcessId(w.Handle, out int _), ref thread)) return default;
+        nint root = GetAncestor(thread.MenuOwner != 0 ? thread.MenuOwner : thread.Active, 2 /* GA_ROOT */);
+        return root == w.Handle ? default : all.Find(o => o.Handle == root);
     }
 
     /// <summary>Whether someone used the mouse or keyboard within the last second, with this window active or under the pointer.</summary>
@@ -79,6 +112,7 @@ public static unsafe class WindowList
         public readonly Rect ToRect() => new(Left, Top, Right - Left, Bottom - Top);
     }
     struct LastInput { public int Size, Time; }
+    struct ThreadInfo { public int Size, Flags; public nint Active, Focus, Capture, MenuOwner, MoveSize, Caret; public RawRect CaretAt; }
     struct Point { public int X, Y; }
     struct MonitorInfo { public int Size; public RawRect Monitor, Work; public uint Flags; }
     struct Placement { public int Length, Flags, Show, MinX, MinY, MaxX, MaxY; public RawRect Normal; }
@@ -101,6 +135,7 @@ public static unsafe class WindowList
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int which);
     [DllImport("user32.dll")] static extern nint GetWindow(nint hwnd, uint which);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
     [DllImport("user32.dll")] static extern bool GetWindowRect(nint hwnd, out RawRect r);
     [DllImport("user32.dll")] static extern bool GetWindowPlacement(nint hwnd, ref Placement p);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(nint hwnd, char* name, int max);
@@ -111,6 +146,7 @@ public static unsafe class WindowList
 
 /// <summary>Watches the windows and turns what changed into updates. One per connected viewer.</summary>
 /// <param name="controllable">Whether the viewer may use the mouse, the keyboard and the clipboard.</param>
+/// <param name="separate">For a viewer with separate windows. It gets no wallpaper or taskbar, and may give orders to single windows.</param>
 public sealed class HostEngine : IDisposable
 {
     /// <summary>New pictures per update. Connecting sends the top windows first and the buried ones after.</summary>
@@ -129,6 +165,7 @@ public sealed class HostEngine : IDisposable
         public readonly WindowFrame Frame = new();
         public bool Fresh;
         public byte Opacity = 255;
+        public WindowKind Kind;
         public byte[] Faded = [];
         public int RetryIn, Waited;
 
@@ -144,17 +181,21 @@ public sealed class HostEngine : IDisposable
     readonly HelperWindows _helpers = new();
     readonly SceneEncoder _encoder;
     readonly HostCopying? _copying;
+    readonly WindowOrders? _orders;
     readonly int? _onlyProcess;
+    readonly bool _separate;
+    readonly ConcurrentDictionary<uint, nint> _handles = [];        // orders arrive on another thread
     readonly Dictionary<nint, Tracked> _tracked = [];
     uint _nextId = 1;
 
-    public HostEngine(int? onlyProcess = null, bool controllable = false)
+    public HostEngine(int? onlyProcess = null, bool controllable = false, bool separate = false)
     {
-        _onlyProcess = onlyProcess;
-        _encoder = new() { Controllable = controllable };
+        (_onlyProcess, _separate) = (onlyProcess, separate);
+        _encoder = new() { Controllable = controllable, Separate = separate };
         if (!controllable) return;
         var copying = _copying = new(new WindowsClipboard(_helpers.With), () => Environment.TickCount64);
-        Act = e => { copying.Act(e); MouseAndKeyboard.Act(e); };
+        var orders = _orders = new(id => _handles.GetValueOrDefault(id), MouseAndKeyboard.Act);
+        Act = e => { copying.Act(e); orders.Act(e); };
     }
 
     /// <summary>What does the things the viewer did, or null if it may only look.</summary>
@@ -165,17 +206,21 @@ public sealed class HostEngine : IDisposable
     /// <summary>One look at the desktop. Returns the update to send, or null if nothing changed.</summary>
     public byte[]? Tick()
     {
+        int done = _orders?.Done ?? 0;                      // before looking, so that what we see is no older
         var live = WindowList.Read(_onlyProcess);
+        if (_separate) live.RemoveAll(w => w.Shell);
         var present = live.Select(w => w.Handle).ToHashSet();
         foreach (nint gone in _tracked.Where(t => !present.Contains(t.Key) || t.Value.Capture is { Closed: true }).Select(t => t.Key).ToArray())
         {
             _tracked[gone].Stop();
+            _handles.TryRemove(_tracked[gone].Id, out _);
             _tracked.Remove(gone);
         }
 
         foreach (var w in live)
         {
-            if (!_tracked.TryGetValue(w.Handle, out var t)) _tracked[w.Handle] = t = new Tracked { Id = _nextId++ };
+            if (!_tracked.TryGetValue(w.Handle, out var t)) _handles[(_tracked[w.Handle] = t = new Tracked { Id = _nextId++ }).Id] = w.Handle;
+            if (w.Kind != WindowKind.Popup || t.Kind != WindowKind.Dialog) t.Kind = w.Kind;         // once it has been the active window, it can be
             if (t.RetryIn > 0) { t.RetryIn--; continue; }
             try { Look(t, w); }
             catch (Exception e) when (e is COMException or ArgumentException)
@@ -187,7 +232,7 @@ public sealed class HostEngine : IDisposable
         }
 
         var infos = live.Select(w => new WindowInfo(_tracked[w.Handle].Id, w.Title, w.Bounds, w.State,
-            _tracked.TryGetValue(w.Owner, out var owner) ? owner.Id : 0, w.Active)).ToArray();
+            _tracked.TryGetValue(w.Owner, out var owner) ? owner.Id : 0, w.Active, _tracked[w.Handle].Kind)).ToArray();
 
         Dictionary<uint, Picture> pictures = [];
         long pixels = 0;
@@ -210,7 +255,7 @@ public sealed class HostEngine : IDisposable
             pixels += size;
             t.Fresh = false;
         }
-        var update = _encoder.Encode(infos, pictures, WindowList.Desktop(), Pointer.Now(), _copying?.Poll());
+        var update = _encoder.Encode(infos, pictures, WindowList.Desktop(), Pointer.Now(), _copying?.Poll(), done);
         foreach (var t in _tracked.Values) t.Fresh |= _encoder.IsUnfinished(t.Id);
         return update;
     }
@@ -240,6 +285,7 @@ public sealed class HostEngine : IDisposable
 
     public void Dispose()
     {
+        _orders?.Dispose();
         foreach (var t in _tracked.Values) t.Stop();
         _tracked.Clear();
         _helpers.Dispose();

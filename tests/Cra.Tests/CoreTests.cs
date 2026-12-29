@@ -336,7 +336,7 @@ public class WireTests
     {
         byte[] token = new byte[Wire.TokenBytes];
         new Random(1).NextBytes(token);
-        var server = new HostServer(0, token, () => (tick, null, new Nothing()));
+        var server = new HostServer(0, token, _ => (tick, null, new Nothing()));
         server.Listen();
         return (server, token);
     }
@@ -400,7 +400,7 @@ public class WireTests
     {
         int started = 0, ended = 0;
         byte[] token = new byte[Wire.TokenBytes];
-        var server = new HostServer(0, token, () => { started++; return (() => Packed.Pack([0, 0, 0]), null, new Ending(() => ended++)); });
+        var server = new HostServer(0, token, _ => { started++; return (() => Packed.Pack([0, 0, 0]), null, new Ending(() => ended++)); });
         server.Listen();
         using var stop = new CancellationTokenSource(20_000);
         Task running = server.RunAsync(stop.Token);
@@ -440,7 +440,7 @@ public class WireTests
             {
                 starts++;
                 var encoder = new SceneEncoder();
-                var server = new HostServer(0, token, () => (() => encoder.Encode([w.Info], new Dictionary<uint, Picture> { [1] = new(w.Picture.Pixels, 300, 200) }), null, new Nothing()))
+                var server = new HostServer(0, token, _ => (() => encoder.Encode([w.Info], new Dictionary<uint, Picture> { [1] = new(w.Picture.Pixels, 300, 200) }), null, new Nothing()))
                     { LeaveAfter = TimeSpan.FromMilliseconds(700) };
                 server.Listen();
                 host = server.RunAsync(stop.Token);

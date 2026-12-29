@@ -17,7 +17,7 @@ sealed unsafe class TestWindow : IDisposable
 
     /// <param name="menuLike">Gives it the styles menus and tooltips have, which Windows refuses to capture directly.</param>
     /// <param name="glass">See-through: either FillGlass gives it pixels with their own transparency, or Fade sets one opacity for all of it. It shows nothing before that.</param>
-    public TestWindow(string title, bool animate, bool menuLike = false, bool glass = false)
+    public TestWindow(string title, bool animate, bool menuLike = false, bool glass = false, TestWindow? owner = null)
     {
         _animate = animate;
         Title = title;
@@ -30,7 +30,7 @@ sealed unsafe class TestWindow : IDisposable
                 var wc = new Native.WndClass { Proc = Marshal.GetFunctionPointerForDelegate(Proc), Name = (nint)name };
                 Native.RegisterClassW(in wc);
                 // An ordinary top-level window, created hidden. ShowAtBottom reveals it behind everything else.
-                Handle = Native.CreateWindowExW((menuLike ? 0x08000080u : 0) | (glass ? 0x00080000u : 0), cls, title, menuLike ? 0x80000000 : 0x00CF0000, 0, 0, 100, 100, 0, 0, 0, 0);
+                Handle = Native.CreateWindowExW((menuLike ? 0x08000080u : 0) | (glass ? 0x00080000u : 0), cls, title, menuLike ? 0x80000000 : 0x00CF0000, 0, 0, 100, 100, owner?.Handle ?? 0, 0, 0, 0);
             }
             lock (All) All[Handle] = this;
             if (_animate) Native.SetTimer(Handle, 1, 15, 0);
@@ -109,6 +109,8 @@ sealed unsafe class TestWindow : IDisposable
         Native.SetWindowPos(Handle, 1, 0, 0, 0, 0, NoActivate | NoSize | 0x2);
         Cloak(false);
     }
+    public bool Enabled { set => Native.EnableWindow(Handle, value); }
+    public bool Exists => Native.IsWindow(Handle);
     public void Minimise() => Native.ShowWindow(Handle, 7);                     // SW_SHOWMINNOACTIVE
     public void Cloak(bool on) { int v = on ? 1 : 0; Marshal.ThrowExceptionForHR(Native.DwmSetWindowAttribute(Handle, 13, in v, 4)); }
     public void Dispose() { Native.PostMessageW(Handle, 0x0010, 0, 0); _thread.Join(2000); }
@@ -196,6 +198,8 @@ static unsafe class Native
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc proc, nint l);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] public static extern bool EnableWindow(nint hwnd, bool on);
     [DllImport("user32.dll")] public static extern int GetWindowLongW(nint hwnd, int index);
     [DllImport("user32.dll")] public static extern nint GetShellWindow();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(nint hwnd, char[] name, int max);

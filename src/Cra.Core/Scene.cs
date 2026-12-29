@@ -8,8 +8,15 @@ public enum WindowState : byte { Normal, Minimised, Maximised }
 /// <summary>The mouse pointer's shape on the host. Programs' own shapes show as an arrow.</summary>
 public enum PointerShape : byte { Arrow, Text, Wait, Cross, Up, DiagonalDown, DiagonalUp, Sideways, UpDown, Move, No, Hand, Busy, Help }
 
+/// <summary>
+/// Window: one with a taskbar button of its own. Dialog: another that can be the active window. Popup: a menu, tooltip or
+/// drop-down list, which never takes the keyboard from the window it belongs to.
+/// </summary>
+public enum WindowKind : byte { Window, Dialog, Popup }
+
 /// <summary>Everything about a remote window except its picture. Moving one costs a few bytes, never pixels.</summary>
-public sealed record WindowInfo(uint Id, string Title, Rect Bounds, WindowState State, uint Owner, bool Active);
+/// <param name="Kind">Only viewers with separate windows are told.</param>
+public sealed record WindowInfo(uint Id, string Title, Rect Bounds, WindowState State, uint Owner, bool Active, WindowKind Kind = WindowKind.Window);
 
 /// <summary>A window's newest captured picture, as the host hands it to the encoder.</summary>
 /// <param name="InPieces">Send a big change over several updates, so that nothing else has to wait for all of it.</param>
@@ -31,9 +38,12 @@ public sealed class SceneEncoder
     Rect _desktop;
     PointerShape _pointer;
     bool _told;
+    int _done;
 
     /// <summary>Whether the viewer may use the mouse and keyboard. It is told in the first update.</summary>
     public bool Controllable { get; init; }
+    /// <summary>For a viewer with separate windows, which is told more.</summary>
+    public bool Separate { get; init; }
 
     /// <summary>Whether part of this window's last picture is still to be sent. If so, hand it in again.</summary>
     public bool IsUnfinished(uint id) => _surfaces.TryGetValue(id, out var s) && s.Unfinished;
@@ -42,7 +52,8 @@ public sealed class SceneEncoder
     /// The update that takes the viewer from the last scene to this one, or null if nothing changed.
     /// <paramref name="windows"/> runs from the top of the stack down.
     /// </summary>
-    public byte[]? Encode(IReadOnlyList<WindowInfo> windows, IReadOnlyDictionary<uint, Picture> pictures, Rect desktop = default, PointerShape pointer = default, Copied? copied = null)
+    /// <param name="done">How many of the viewer's orders had been carried out before the windows were looked at.</param>
+    public byte[]? Encode(IReadOnlyList<WindowInfo> windows, IReadOnlyDictionary<uint, Picture> pictures, Rect desktop = default, PointerShape pointer = default, Copied? copied = null, int done = 0)
     {
         _body.Clear();
         bool any = false;
@@ -71,13 +82,14 @@ public sealed class SceneEncoder
             _body.VarUInt((uint)Math.Max(0, w.Bounds.Height));
             _body.VarUInt(w.Owner);
             _body.Text(Shorten(w.Title));
+            if (Separate) _body.Byte((byte)w.Kind);
             _sent[w.Id] = w;
             any = true;
         }
 
         bool reordered = !order.AsSpan().SequenceEqual(_order);
-        bool resized = desktop != _desktop, reshaped = pointer != _pointer, tell = Controllable && !_told;
-        _body.Byte((byte)((reordered ? 1 : 0) | (resized ? 2 : 0) | (reshaped ? 4 : 0) | (tell ? 8 : 0) | (copied is null ? 0 : 16)));
+        bool resized = desktop != _desktop, reshaped = pointer != _pointer, tell = Controllable && !_told, did = Separate && done != _done;
+        _body.Byte((byte)((reordered ? 1 : 0) | (resized ? 2 : 0) | (reshaped ? 4 : 0) | (tell ? 8 : 0) | (copied is null ? 0 : 16) | (did ? 32 : 0)));
         if (tell) any = _told = true;
         if (reshaped)
         {
@@ -89,6 +101,12 @@ public sealed class SceneEncoder
         {
             _body.Byte((byte)c.Found);
             if (c.Found == Found.Text) _body.Text(c.Text!);
+            any = true;
+        }
+        if (did)
+        {
+            _body.VarUInt((uint)done);
+            _done = done;
             any = true;
         }
         if (resized)
@@ -135,7 +153,13 @@ public sealed class Scene
 {
     readonly Dictionary<uint, WindowInfo> _windows = [];
     readonly Dictionary<uint, Surface> _surfaces = [];
+    readonly Dictionary<uint, int> _pictures = [];
     uint[] _order = [];
+
+    /// <summary>For a viewer with separate windows. It has to say so when it connects.</summary>
+    public bool Separate { get; init; }
+    /// <summary>How many of this viewer's orders the host has carried out. What this says about the windows is no older than that.</summary>
+    public int Done { get; private set; }
 
     /// <summary>Windows from the top of the stack down.</summary>
     public IEnumerable<WindowInfo> Windows => _order.Select(id => _windows[id]);
@@ -148,6 +172,8 @@ public sealed class Scene
     public Copied Copied { get; private set; }
     public int Copies { get; private set; }
     public Surface? PictureOf(uint id) => _surfaces.GetValueOrDefault(id);
+    /// <summary>Changes whenever the picture does. Zero until there is one.</summary>
+    public int PictureNumber(uint id) => _pictures.GetValueOrDefault(id);
 
     public void Apply(ReadOnlySpan<byte> update)
     {
@@ -157,6 +183,7 @@ public sealed class Scene
             uint id = body.VarUInt();
             _windows.Remove(id);
             _surfaces.Remove(id);
+            _pictures.Remove(id);
         }
         for (int n = body.Count(SceneEncoder.MaxWindows); n > 0; n--)
         {
@@ -165,10 +192,12 @@ public sealed class Scene
             if ((flags & 0x7F) > (int)WindowState.Maximised) throw new ProtocolException("Unknown window state.");
             var bounds = new Rect(Coordinate(body.VarInt()), Coordinate(body.VarInt()), body.Count(1 << 20), body.Count(1 << 20));
             uint owner = body.VarUInt();
-            _windows[id] = new(id, body.Text(SceneEncoder.MaxTitleBytes), bounds, (WindowState)(flags & 0x7F), owner, (flags & 0x80) != 0);
+            string title = body.Text(SceneEncoder.MaxTitleBytes);
+            var kind = Separate ? (WindowKind)body.Count((int)WindowKind.Popup) : WindowKind.Window;
+            _windows[id] = new(id, title, bounds, (WindowState)(flags & 0x7F), owner, (flags & 0x80) != 0, kind);
         }
         byte parts = body.Byte();
-        if (parts > 31) throw new ProtocolException("Unknown parts in an update.");
+        if (parts > (Separate ? 63 : 31)) throw new ProtocolException("Unknown parts in an update.");
         if ((parts & 8) != 0) Controllable = true;
         if ((parts & 4) != 0) Pointer = (PointerShape)body.Count((int)PointerShape.Help);
         if ((parts & 16) != 0)
@@ -177,6 +206,7 @@ public sealed class Scene
             Copied = new(found, found == Found.Text ? body.Text(Copied.MaxBytes) : null);
             Copies++;
         }
+        if ((parts & 32) != 0) Done = body.Count(int.MaxValue);
         if ((parts & 2) != 0)
             Desktop = new(Coordinate(body.VarInt()), Coordinate(body.VarInt()), body.Count(Surface.MaxSide), body.Count(Surface.MaxSide));
         if ((parts & 1) != 0)
@@ -192,6 +222,7 @@ public sealed class Scene
             uint id = body.VarUInt();
             if (!_windows.ContainsKey(id)) throw new ProtocolException("A picture is for a window that doesn't exist.");
             _surfaces[id] = SurfaceDecoder.Apply(_surfaces.GetValueOrDefault(id), ref body);
+            _pictures[id] = PictureNumber(id) + 1;
         }
     }
 

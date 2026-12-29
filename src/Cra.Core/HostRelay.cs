@@ -28,14 +28,14 @@ public static class HostRelay
     public static async Task RunAsync(string keyFile, Action start, Stream input, Stream output, CancellationToken stop, int waitMs = 20_000)
     {
         byte[] hello = await Wire.ReceiveAsync(input, 64, stop);
-        if (hello.Length != Wire.Magic.Length + Wire.TokenBytes || !hello.AsSpan(0, Wire.Magic.Length).SequenceEqual(Wire.Magic))
+        if (Wire.IsSeparate(hello) is not { } separate)
             throw new ProtocolException("The viewer and the host are different versions. Update one of them.");
 
         var (client, token) = await ReachAsync(keyFile, start, stop, waitMs);
         using (client)
         {
             var host = client.GetStream();
-            await Wire.SendAsync(host, (byte[])[.. Wire.Magic, .. token], stop);
+            await Wire.SendAsync(host, Wire.Hello(token, separate), stop);
             await Task.WhenAny(Task.Run(() => input.CopyToAsync(host, stop), stop), Task.Run(() => host.CopyToAsync(output, stop), stop));
             await output.FlushAsync(stop);
         }

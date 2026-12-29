@@ -18,7 +18,17 @@ public static class Wire
     public const int MaxUnanswered = 2;
     /// <summary>A window property the viewer sets on itself. The host skips such windows, or a viewer on the same computer would show itself for ever.</summary>
     public const string ViewerMark = "cra-viewer";
-    internal static ReadOnlySpan<byte> Magic => "CRA\x03"u8;
+
+    /// <summary>
+    /// What a viewer says first: who it is, which version, and the token. Version 4 is version 3 for a viewer with separate
+    /// windows. It is told more about each window, and may give orders. Viewers of one window still say 3, so that they and older
+    /// hosts understand each other.
+    /// </summary>
+    internal static byte[] Hello(ReadOnlySpan<byte> token, bool separate) => [.. "CRA"u8, (byte)(separate ? 4 : 3), .. token];
+
+    /// <summary>Whether a viewer that said this wants separate windows. Null if it speaks another version, or isn't one at all.</summary>
+    internal static bool? IsSeparate(ReadOnlySpan<byte> hello) =>
+        hello.Length != 4 + TokenBytes || !hello[..3].SequenceEqual("CRA"u8) ? null : hello[3] switch { 3 => false, 4 => true, _ => null };
 
     public static async Task SendAsync(Stream stream, ReadOnlyMemory<byte> message, CancellationToken stop, Pace? pace = null)
     {
@@ -65,9 +75,9 @@ public sealed class Pace(int bytesPerSecond)
 /// <summary>
 /// Serves one viewer at a time. A new one takes over from the last, which may be a connection that died without
 /// saying so. <paramref name="start"/> makes a fresh source of updates for each viewer, and what acts on its mouse, keyboard
-/// and clipboard. Without the latter they are ignored.
+/// and clipboard. Without the latter they are ignored. It is told whether the viewer wants separate windows.
 /// </summary>
-public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick, Action<InputEvent>? Act, IDisposable Owner)> start)
+public sealed class HostServer(int port, byte[] token, Func<bool, (Func<byte[]?> Tick, Action<InputEvent>? Act, IDisposable Owner)> start)
 {
     sealed record Visit(CancellationTokenSource Stop, TaskCompletionSource Ended);
 
@@ -111,7 +121,8 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
         using var closing = client;
         client.NoDelay = true;
         var stream = client.GetStream();
-        try { await GreetAsync(stream, ending.Token); }
+        bool separate;
+        try { separate = await GreetAsync(stream, ending.Token); }
         catch (Exception e) when (e is IOException or ProtocolException or OperationCanceledException)
         {
             Log?.Invoke($"Turned away: {e.Message}");
@@ -131,7 +142,7 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
         {
             if (before is not null) await before.Ended.Task;
             Log?.Invoke("Viewer connected.");
-            await ShareAsync(stream, stop.Token);
+            await ShareAsync(stream, separate, stop.Token);
         }
         catch (Exception e)
         {
@@ -150,23 +161,22 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
         }
     }
 
-    async Task GreetAsync(Stream stream, CancellationToken stop)
+    async Task<bool> GreetAsync(Stream stream, CancellationToken stop)
     {
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop);
         patience.CancelAfter(5000);
         byte[] hello = await Wire.ReceiveAsync(stream, 64, patience.Token);
-        int m = Wire.Magic.Length;
-        if (hello.Length != m + Wire.TokenBytes || !hello.AsSpan(0, m).SequenceEqual(Wire.Magic)
-            || !CryptographicOperations.FixedTimeEquals(hello.AsSpan(m), token))
+        if (Wire.IsSeparate(hello) is not { } separate || !CryptographicOperations.FixedTimeEquals(hello.AsSpan(hello.Length - Wire.TokenBytes), token))
             throw new ProtocolException("wrong version or token.");
+        return separate;
     }
 
-    async Task ShareAsync(Stream stream, CancellationToken stop)
+    async Task ShareAsync(Stream stream, bool separate, CancellationToken stop)
     {
         var pace = Limit > 0 ? new Pace(Limit) : null;
         using var done = CancellationTokenSource.CreateLinkedTokenSource(stop);
         using var credit = new SemaphoreSlim(Wire.MaxUnanswered, Wire.MaxUnanswered);
-        var (tick, act, owner) = start();
+        var (tick, act, owner) = start(separate);
         var gate = act is null ? null : new InputGate(act);
         Task answers = ReadAnswersAsync(stream, credit, gate, done);
         try
@@ -229,7 +239,7 @@ public static class ViewerClient
     public static async Task RunAsync(Stream stream, byte[]? token, Scene scene, Action<int> updated, CancellationToken stop, InputQueue? input = null)
     {
         token ??= new byte[Wire.TokenBytes];
-        await Wire.SendAsync(stream, (byte[])[.. Wire.Magic, .. token], stop);
+        await Wire.SendAsync(stream, Wire.Hello(token, scene.Separate), stop);
         using var done = CancellationTokenSource.CreateLinkedTokenSource(stop);
         using var turn = new SemaphoreSlim(1, 1);               // answers and input share the way back
         async Task Send(ReadOnlyMemory<byte> message)

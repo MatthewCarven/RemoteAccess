@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Cra.Core;
 
-public enum InputKind : byte { Move, Button, Wheel, Key, Text, Locks, ReleaseAll, Copied }
+public enum InputKind : byte { Move, Button, Wheel, Key, Text, Locks, ReleaseAll, Copied, Aim, Activate, Place, Minimise, Close }
 
 /// <summary>
 /// One thing a person did at the viewer. What A and B hold depends on the kind:
@@ -10,14 +10,19 @@ public enum InputKind : byte { Move, Button, Wheel, Key, Text, Locks, ReleaseAll
 /// notch. Key: Windows' virtual key and scan code. Text: one UTF-16 unit typed without a key. Locks: caps 1, num 2, scroll 4,
 /// sent when the viewer becomes the active window. ReleaseAll: sent when it no longer is. Copied: Text is on the viewer's
 /// clipboard. Flag is "down" for buttons and keys, and "sideways" for the wheel.
+/// The rest are for viewers with separate windows, and A is the window's id. Aim: from here on, buttons and the wheel are meant
+/// for this window, whatever covers it there. The others are orders, which the host counts: make it the active window, put it
+/// at Bounds, minimise it, or ask it to close.
 /// </summary>
 public readonly record struct InputEvent(InputKind Kind, int A = 0, int B = 0, bool Flag = false, bool Extended = false)
 {
     /// <summary>The most one message of input may hold.</summary>
     public const int MaxMessage = 4096;
-    const int MaxSize = 11;
+    const int MaxSize = 26;
 
     public string? Text { get; init; }
+    public Rect Bounds { get; init; }
+    public bool IsOrder => Kind is >= InputKind.Activate and <= InputKind.Close;
 
     public static byte[] Pack(List<InputEvent> waiting)
     {
@@ -35,6 +40,11 @@ public readonly record struct InputEvent(InputKind Kind, int A = 0, int B = 0, b
             if (e.Kind == InputKind.ReleaseAll) continue;
             w.VarInt(e.A);
             if (e.Kind is InputKind.Move or InputKind.Key) w.VarInt(e.B);
+            if (e.Kind != InputKind.Place) continue;
+            w.VarInt(e.Bounds.X);
+            w.VarInt(e.Bounds.Y);
+            w.VarUInt((uint)e.Bounds.Width);
+            w.VarUInt((uint)e.Bounds.Height);
         }
         waiting.RemoveRange(0, taken);
         return w.Written.ToArray();
@@ -51,6 +61,7 @@ public readonly record struct InputEvent(InputKind Kind, int A = 0, int B = 0, b
             byte head = r.Byte();
             var kind = (InputKind)(head & 0x3F);
             int a = kind == InputKind.ReleaseAll ? 0 : r.VarInt(), b = kind is InputKind.Move or InputKind.Key ? r.VarInt() : 0;
+            var bounds = kind == InputKind.Place ? new Rect(r.VarInt(), r.VarInt(), r.Count(1 << 20), r.Count(1 << 20)) : default;
             bool fits = kind switch
             {
                 InputKind.Move => Math.Abs((long)a) < 1 << 20 && Math.Abs((long)b) < 1 << 20,
@@ -60,10 +71,12 @@ public readonly record struct InputEvent(InputKind Kind, int A = 0, int B = 0, b
                 InputKind.Text => a is > 0 and <= 0xFFFF,
                 InputKind.Locks => a is >= 0 and <= 7,
                 InputKind.ReleaseAll => true,
+                InputKind.Aim or InputKind.Activate or InputKind.Minimise or InputKind.Close => a > 0,
+                InputKind.Place => a > 0 && !bounds.IsEmpty && Math.Abs((long)bounds.X) < 1 << 20 && Math.Abs((long)bounds.Y) < 1 << 20,
                 _ => false,
             };
             if (!fits) throw new ProtocolException("the viewer sent input that makes no sense.");
-            events.Add(new(kind, a, b, (head & 0x40) != 0, (head & 0x80) != 0));
+            events.Add(new(kind, a, b, (head & 0x40) != 0, (head & 0x80) != 0) { Bounds = bounds });
         }
         return events;
     }

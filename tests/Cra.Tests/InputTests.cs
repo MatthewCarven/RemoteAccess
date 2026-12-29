@@ -248,7 +248,7 @@ public class InputTests
         List<InputEvent> done = [];
         byte[] token = new byte[Wire.TokenBytes];
         int ticks = 0;
-        var server = new HostServer(0, token, () => (() => { ticks++; return ticks % 3 == 0 ? Packed.Pack([0, 0, 0]) : null; }, allowed ? e => { lock (done) done.Add(e); } : null, new Nothing()));
+        var server = new HostServer(0, token, _ => (() => { ticks++; return ticks % 3 == 0 ? Packed.Pack([0, 0, 0]) : null; }, allowed ? e => { lock (done) done.Add(e); } : null, new Nothing()));
         server.Listen();
         using var stop = new CancellationTokenSource(20_000);
         using var leave = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);

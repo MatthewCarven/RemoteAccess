@@ -104,6 +104,46 @@ await using (var late = new Link())
     Check("a closed window leaves the viewer", await late.Until(s => s.Windows.All(w => w.Title != "cra live still")));
 }
 
+// For separate windows: what kind each is, whose it is, and doing what one is told to. Nothing here takes the focus or the mouse.
+await using (var separate = new Link(separate: true))
+{
+    using var main = new TestWindow("cra live main", animate: false);
+    using var dialog = new TestWindow("cra live dialog", animate: false, owner: main);
+    using var list = new TestWindow("cra live list", animate: false, menuLike: true, owner: dialog);
+    using var loose = new TestWindow("cra live loose", animate: false, menuLike: true);
+    foreach (var (window, at) in new[] { (main, 0), (dialog, 40), (list, 60), (loose, 80) }) window.ShowAtBottom(spot.X + at, spot.Y + at, W - 2 * at, H - at);
+    Check("a window, its dialog, the dialog's list and a menu nobody owns are told apart", await separate.Until(s =>
+        Find(s, main) is { Kind: WindowKind.Window, Owner: 0 } m && Find(s, dialog) is { Kind: WindowKind.Dialog } d && d.Owner == m.Id
+        && Find(s, list) is { Kind: WindowKind.Popup } p && p.Owner == d.Id && Find(s, loose) is { Kind: WindowKind.Popup }));
+
+    List<InputEvent> passed = [];
+    TestWindow[] windows = [main, dialog];
+    using var orders = new WindowOrders(id => id <= windows.Length ? windows[id - 1].Handle : 0, passed.Add);
+    Rect to = new(spot.X + 35, spot.Y + 25, W - 40, H - 30);
+    orders.Act(new(InputKind.Place, 1) { Bounds = to });
+    Check("placed, exactly where it was told", WindowList.Read(Environment.ProcessId).Find(w => w.Handle == main.Handle).Bounds == to);
+    Check("and the viewer sees it there", await separate.Until(s => Find(s, main)?.Bounds == to));
+    orders.Act(new(InputKind.Minimise, 1));
+    Check("minimised", await separate.Until(s => Find(s, main)?.State == WindowState.Minimised));
+    main.RestoreAtBottom();
+    orders.Act(new(InputKind.Close, 2));
+    Check("closed", await separate.Until(s => !dialog.Exists && Find(s, dialog) is null));
+    int asked = orders.Done;
+    var clock = Stopwatch.StartNew();
+    foreach (var kind in new[] { InputKind.Place, InputKind.Minimise, InputKind.Close, InputKind.Activate }) orders.Act(new(kind, 99) { Bounds = to });
+    Check($"orders for a window that is gone are counted, and take no time ({clock.ElapsedMilliseconds} ms)", (asked, orders.Done) == (3, 7) && clock.ElapsedMilliseconds < 100);
+
+    orders.Act(new(InputKind.Key, 0x41, 0x1E, true));
+    Check("typing meant for a window that can't be made active goes nowhere", passed.Count == 0);
+    orders.Act(new(InputKind.Aim, 99));
+    orders.Act(new(InputKind.Button, 0, Flag: true));
+    orders.Act(new(InputKind.Button, 0));
+    orders.Act(new(InputKind.Wheel, 120));
+    Check("nor does a click", passed.Count == 1 - 1);
+}
+var shell = WindowList.Read().Where(w => w.Shell).ToArray();
+Check($"the taskbar and the wallpaper aren't counted as windows ({shell.Length} such things)", shell.Any(w => w.Wallpaper) && shell.Any(w => !w.Wallpaper && w.Bounds.Width > 1000 && w.Bounds.Height < 200));
+
 // The wallpaper and icons are whoever's computer this is, so this only measures the picture.
 var walls = WindowList.Read().Where(w => w.Wallpaper).ToArray();
 Check("the wallpaper and icons are found, across the whole desktop", walls.Any(w => w.Bounds == WindowList.Desktop()));
@@ -171,18 +211,19 @@ static Rect Extent(Surface p, uint colour)
 sealed class Link : IAsyncDisposable
 {
     readonly CancellationTokenSource _stop = new();
-    readonly Scene _scene = new();
+    readonly Scene _scene;
     readonly Task _host, _viewer;
     long _bytes;
     public long Bytes => Interlocked.Read(ref _bytes);
 
-    public Link()
+    public Link(bool separate = false)
     {
+        _scene = new() { Separate = separate };
         var token = new byte[Wire.TokenBytes];
         Random.Shared.NextBytes(token);
-        var server = new HostServer(0, token, () =>
+        var server = new HostServer(0, token, wantsSeparate =>
         {
-            var engine = new HostEngine(Environment.ProcessId);
+            var engine = new HostEngine(Environment.ProcessId, separate: wantsSeparate);
             return (engine.Tick, null, engine);
         });
         server.Listen();

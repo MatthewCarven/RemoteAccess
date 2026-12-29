@@ -48,9 +48,9 @@ for (int i = 0; i < args.Length; i++)
 }
 
 byte[] token = RandomNumberGenerator.GetBytes(Wire.TokenBytes);
-var server = new HostServer(port, token, () =>
+var server = new HostServer(port, token, separate =>
 {
-    var engine = new HostEngine(onlyProcess, control);
+    var engine = new HostEngine(onlyProcess, control, separate);
     return (engine.Tick, engine.Act, engine);
 }) { Limit = limit * 1_000_000, LeaveAfter = behindSsh ? TimeSpan.FromSeconds(15) : null };
 server.Log += line => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {line}");
