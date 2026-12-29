@@ -80,6 +80,8 @@ While the viewer is the active window, everything you type goes there, Alt+F4 in
 Ctrl+Alt+Del, Print Screen and the volume and media keys stay here. Click another window, or Alt+Tab, to leave: whatever
 you were holding down is let go over there. UAC prompts and the lock screen can't be seen or used.
 
+The wallpaper and desktop icons come after the windows, from the top down. With a detailed 4K wallpaper that takes about 2 s.
+
 **Copy and paste** works both ways, for plain text up to 1 MB. Text you copied here goes over when you use the viewer.
 Text copied there comes here only if it was copied while you were using the viewer. What a program marks as private, as
 many password managers do, isn't passed on. The viewer's title says so when something was held back.

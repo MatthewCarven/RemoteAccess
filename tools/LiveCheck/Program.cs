@@ -104,6 +104,24 @@ await using (var late = new Link())
     Check("a closed window leaves the viewer", await late.Until(s => s.Windows.All(w => w.Title != "cra live still")));
 }
 
+// The wallpaper and icons are whoever's computer this is, so this only measures the picture.
+var walls = WindowList.Read().Where(w => w.Wallpaper).ToArray();
+Check("the wallpaper and icons are found, across the whole desktop", walls.Any(w => w.Bounds == WindowList.Desktop()));
+if (walls.Length == 1)
+{
+    using var d3d = new D3D();
+    using var helpers = new HelperWindows();
+    using var mirror = new WindowMirror(d3d, helpers, walls[0].Handle);
+    var frame = new WindowFrame();
+    for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 4000 && !mirror.TryGetFrame(frame);) await Task.Delay(10);
+    var pixels = MemoryMarshal.Cast<byte, uint>(frame.Pixels.AsSpan());
+    Check($"their picture is the right size and solid ({frame.Width}x{frame.Height})", (frame.Width, frame.Height) == (walls[0].Bounds.Width, walls[0].Bounds.Height)
+        && pixels.IndexOfAnyInRange(0u, 0xFEFFFFFFu) < 0);
+    // Leaving frames for later must not lose the newest one.
+    for (int i = 0; i < 10; i++) { mirror.TryGetFrame(frame, fetch: false); await Task.Delay(15); }
+    Check("a frame left for later is still there", mirror.TryGetFrame(frame));
+}
+
 Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} FAILED.");
 return failures == 0 ? 0 : 1;
 

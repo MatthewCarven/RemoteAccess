@@ -6,8 +6,9 @@ namespace Cra.Host;
 /// <summary>
 /// A top-level window as Windows reports it right now. Opacity is for the whole window. Captured pictures leave it out,
 /// so it has to be applied to them. Transparency of single pixels is already in the picture.
+/// Wallpaper means the window behind all others, with the wallpaper and the desktop icons.
 /// </summary>
-public readonly record struct LiveWindow(nint Handle, nint Owner, string Title, Rect Bounds, WindowState State, bool Active, byte Opacity);
+public readonly record struct LiveWindow(nint Handle, nint Owner, string Title, Rect Bounds, WindowState State, bool Active, byte Opacity, bool Wallpaper);
 
 public static unsafe class WindowList
 {
@@ -16,9 +17,10 @@ public static unsafe class WindowList
     {
         List<LiveWindow> found = [];
         nint active = GetForegroundWindow(), shell = GetShellWindow();
+        GetWindowThreadProcessId(shell, out int shellPid);
         EnumWindows((hwnd, _) =>
         {
-            if (!IsWindowVisible(hwnd) || hwnd == shell || GetPropW(hwnd, Wire.ViewerMark) != 0) return true;
+            if (!IsWindowVisible(hwnd) || GetPropW(hwnd, Wire.ViewerMark) != 0) return true;
             GetWindowThreadProcessId(hwnd, out int pid);
             if (pid == Environment.ProcessId && onlyProcess != pid || onlyProcess is { } only && pid != only) return true;
             // Cloaked means Windows is hiding it: another virtual desktop, or a suspended Store app.
@@ -46,13 +48,25 @@ public static unsafe class WindowList
             if (maximised && GetMonitorInfoW(MonitorFromWindow(hwnd, 2), ref screen))
                 bounds = bounds.WhenMaximised(screen.Monitor.ToRect(), screen.Work.ToRect());
 
+            // The wallpaper and icons are in Progman, or, after Task View or Show Desktop, in WorkerW windows of the same program.
+            var name = stackalloc char[16];
+            bool wallpaper = hwnd == shell || pid == shellPid && new ReadOnlySpan<char>(name, GetClassNameW(hwnd, name, 16)) is "WorkerW";
+
             var text = stackalloc char[512];
             int length = InternalGetWindowText(hwnd, text, 512);                // never sends a message, so a hung app can't block us
             found.Add(new(hwnd, GetWindow(hwnd, 4), new string(text, 0, length), bounds,
-                minimised ? WindowState.Minimised : maximised ? WindowState.Maximised : WindowState.Normal, hwnd == active, opacity));
+                minimised ? WindowState.Minimised : maximised ? WindowState.Maximised : WindowState.Normal, hwnd == active, opacity, wallpaper));
             return true;
         }, 0);
         return found;
+    }
+
+    /// <summary>Whether someone used the mouse or keyboard within the last second, with this window active or under the pointer.</summary>
+    public static bool InUse(LiveWindow w)
+    {
+        var last = new LastInput { Size = sizeof(LastInput) };
+        return GetLastInputInfo(ref last) && Environment.TickCount - last.Time < 1000
+            && (w.Active || GetCursorPos(out var at) && GetAncestor(WindowFromPoint(at), 2 /* GA_ROOT */) == w.Handle);
     }
 
     /// <summary>The area covered by all monitors together.</summary>
@@ -64,6 +78,8 @@ public static unsafe class WindowList
         public int Left, Top, Right, Bottom;
         public readonly Rect ToRect() => new(Left, Top, Right - Left, Bottom - Top);
     }
+    struct LastInput { public int Size, Time; }
+    struct Point { public int X, Y; }
     struct MonitorInfo { public int Size; public RawRect Monitor, Work; public uint Flags; }
     struct Placement { public int Length, Flags, Show, MinX, MinY, MaxX, MaxY; public RawRect Normal; }
 
@@ -76,6 +92,10 @@ public static unsafe class WindowList
     [DllImport("user32.dll")] static extern bool IsZoomed(nint hwnd);
     [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint hwnd, uint otherwise);
     [DllImport("user32.dll")] static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput last);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point at);
+    [DllImport("user32.dll")] static extern nint WindowFromPoint(Point at);
+    [DllImport("user32.dll")] static extern nint GetAncestor(nint hwnd, uint which);
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern nint GetShellWindow();
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int which);
@@ -83,6 +103,7 @@ public static unsafe class WindowList
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
     [DllImport("user32.dll")] static extern bool GetWindowRect(nint hwnd, out RawRect r);
     [DllImport("user32.dll")] static extern bool GetWindowPlacement(nint hwnd, ref Placement p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(nint hwnd, char* name, int max);
     [DllImport("user32.dll")] static extern int InternalGetWindowText(nint hwnd, char* text, int max);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint hwnd, uint attr, out int value, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint hwnd, uint attr, out RawRect value, int size);
@@ -94,6 +115,11 @@ public sealed class HostEngine : IDisposable
 {
     /// <summary>New pictures per update. Connecting sends the top windows first and the buried ones after.</summary>
     const long PixelBudget = 8 << 20;
+    /// <summary>
+    /// Ticks from one look at the wallpaper and icons to the next, when they are in use and when they aren't. They rarely
+    /// change, and each look at a 4K desktop moves 33 MB.
+    /// </summary>
+    const int WallpaperInUse = 2, WallpaperIdle = 8;
 
     sealed class Tracked
     {
@@ -104,7 +130,7 @@ public sealed class HostEngine : IDisposable
         public bool Fresh;
         public byte Opacity = 255;
         public byte[] Faded = [];
-        public int RetryIn;
+        public int RetryIn, Waited;
 
         public void Stop()
         {
@@ -171,6 +197,7 @@ public sealed class HostEngine : IDisposable
             if (w.Opacity != t.Opacity) (t.Opacity, t.Fresh) = (w.Opacity, true);
             if (!t.Fresh || !Surface.IsValidSize(t.Frame.Width, t.Frame.Height)) continue;
             long size = (long)t.Frame.Width * t.Frame.Height;
+            if (w.Wallpaper) size = Math.Min(size, SceneEncoder.Piece);
             if (pictures.Count > 0 && pixels + size > PixelBudget) continue;
             byte[] picture = t.Frame.Pixels;
             if (t.Opacity < 255)
@@ -179,11 +206,13 @@ public sealed class HostEngine : IDisposable
                 Surface.Fade(picture, t.Faded, t.Opacity);
                 picture = t.Faded;
             }
-            pictures[t.Id] = new(picture, t.Frame.Width, t.Frame.Height);
+            pictures[t.Id] = new(picture, t.Frame.Width, t.Frame.Height, InPieces: w.Wallpaper);
             pixels += size;
             t.Fresh = false;
         }
-        return _encoder.Encode(infos, pictures, WindowList.Desktop(), Pointer.Now(), _copying?.Poll());
+        var update = _encoder.Encode(infos, pictures, WindowList.Desktop(), Pointer.Now(), _copying?.Poll());
+        foreach (var t in _tracked.Values) t.Fresh |= _encoder.IsUnfinished(t.Id);
+        return update;
     }
 
     void Look(Tracked t, LiveWindow w)
@@ -203,7 +232,10 @@ public sealed class HostEngine : IDisposable
             try { t.Capture = new WindowCapture(_d3d, w.Handle); }
             catch (ArgumentException) { t.Mirror = new WindowMirror(_d3d, _helpers, w.Handle); }    // menus, tooltips, the taskbar
         }
-        if (t.Capture?.TryGetFrame(t.Frame) ?? t.Mirror!.TryGetFrame(t.Frame)) t.Fresh = true;
+        bool fetch = !w.Wallpaper || ++t.Waited >= (WindowList.InUse(w) ? WallpaperInUse : WallpaperIdle);
+        if (!(t.Capture?.TryGetFrame(t.Frame, fetch) ?? t.Mirror!.TryGetFrame(t.Frame, fetch))) return;
+        t.Fresh = true;
+        t.Waited = 0;
     }
 
     public void Dispose()

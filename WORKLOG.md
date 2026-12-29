@@ -263,3 +263,25 @@ Matthew then tried it by hand: "That seems to work well". No details yet on game
 **Not checked**
 - Ctrl+C and Ctrl+V in a real program in Matthew's session there. That clipboard held something that couldn't be put back after
   a test, so the test called itself off.
+
+## 2026-12-30, evening: the wallpaper and desktop icons
+
+**Done**
+- The viewer shows the wallpaper and the desktop icons. The protocol is unchanged, so older viewers show them too.
+- They are sent last and in pieces, so that windows, typing and the mouse don't wait for a 4K wallpaper.
+- The host reads a still desktop four times a second, and up to 15 times while the mouse or keyboard is used on it.
+
+**Found, and fixed**
+- While a picture was still arriving, the host searched all of it for scrolling with every piece. Without that, the wallpaper on the
+  desktop takes 2 s instead of 3.
+
+**Checked**
+- 126 unit tests, 5 of them new, and `check.ps1`: all passed. The byte totals are the same as before.
+- The viewer's picture beside the real screen. Laptop: 0.40% of pixels differ, 3.07% before, all in the taskbar's blur. Desktop at 4K,
+  85% of it open wallpaper: 0.24% differ, which is the shadow around one window and the taskbar.
+- Over real SSH: windows after 4.4 s, the whole wallpaper after 6.5 s, 6.9 MB in all. Watching a still desktop took 6% of one core there.
+- The pointer moved over an icon there, without a click, while nobody used the computer: it lit up in the viewer in 100 to 190 ms,
+  and 300 ms the first time.
+
+**Not checked**
+- Show Desktop, slide shows, animated wallpapers, and Windows 24H2.

@@ -99,6 +99,67 @@ public class CoreTests
         }
     }
 
+    [Theory]
+    [InlineData(1), InlineData(2), InlineData(3), InlineData(4)]
+    public void Pieces_add_up_to_the_same_picture_even_if_it_changes_on_the_way(int seed)
+    {
+        var random = new Random(seed);
+        var w = new FakeWindow(1, 500, 400, random);
+        var encoder = new SurfaceEncoder();
+        var output = new ByteWriter();
+        Surface? viewer = null;
+        for (int step = 0; step < 60; step++)
+        {
+            switch (random.Next(4))
+            {
+                case 0: w.Fill(w.AnyRect(), () => (uint)random.Next() | 0xFF000000); break;
+                case 1: w.Text(); break;
+                case 2: w.Scroll(new(0, 0, w.Picture.Width, w.Picture.Height), random.Next(-90, 90)); break;
+                case 3: w.Picture = w.Picture.Resized(random.Next(200, 600), random.Next(200, 500)); break;
+            }
+            int pieces = random.Next(1, 4);                     // often not enough to finish before the next change
+            do
+            {
+                output.Clear();
+                if (!encoder.Encode(w.Picture.Pixels, w.Picture.Width, w.Picture.Height, output, 20_000)) break;
+                var input = new ByteReader(output.Written);
+                viewer = SurfaceDecoder.Apply(viewer, ref input);
+                Assert.True(input.AtEnd);
+                Assert.Equal(encoder.Sent!.Pixels, viewer.Pixels);
+            }
+            while (encoder.Unfinished && (step == 59 || --pieces > 0));
+        }
+        Assert.False(encoder.Unfinished);
+        Assert.Equal(w.Picture.Pixels, viewer!.Pixels);
+    }
+
+    [Fact]
+    public void A_photo_on_a_big_desktop_arrives_in_pieces_and_nothing_else_waits_for_it()
+    {
+        var random = new Random(1);
+        FakeWindow wall = new(1, 2000, 1500, random), top = new(2, 100, 80, random);
+        wall.Fill(wall.Bounds, () => (uint)random.Next() | 0xFF000000);
+        var encoder = new SceneEncoder();
+        var viewer = new Scene();
+        int updates = 0;
+        do
+        {
+            top.Text();
+            byte[] update = encoder.Encode([top.Info, wall.Info], new Dictionary<uint, Picture>
+            {
+                [2] = new(top.Picture.Pixels, 100, 80), [1] = new(wall.Picture.Pixels, 2000, 1500, InPieces: true),
+            })!;
+            Assert.InRange(update.Length, 1, 1_700_000);        // of 9 MB of noise
+            viewer.Apply(update);
+            Assert.Equal(top.Picture.Pixels, viewer.PictureOf(2)!.Pixels);
+            updates++;
+        }
+        while (encoder.IsUnfinished(1));
+        Assert.Equal(6, updates);
+        Assert.Equal(wall.Picture.Pixels, viewer.PictureOf(1)!.Pixels);
+        Assert.False(encoder.IsUnfinished(2));
+    }
+
     [Fact]
     public void Nothing_changed_sends_nothing()
     {

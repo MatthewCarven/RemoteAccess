@@ -53,7 +53,9 @@
 
 ## Smaller: windows
 
-- [ ] The wallpaper and desktop icons. The viewer shows plain dark grey there.
+- [x] The wallpaper and desktop icons (2026-12-30).
+  - [ ] Untested: Show Desktop (Win+D), wallpaper slide shows, animated wallpapers, and Windows 24H2, which rebuilt that window.
+- [ ] Shadows around windows, and the blur behind a see-through taskbar. Windows draws both on the screen, not in the window.
 - [ ] Pointers that programs draw themselves show as an arrow. The other person's mouse moves aren't shown.
 - [ ] Windows on other virtual desktops. Capture works on a window cloaked by its own program; one cloaked by Windows is untested.
 - [ ] A cache of tiles seen before (switching browser tabs, blinking carets). Sideways scrolling.

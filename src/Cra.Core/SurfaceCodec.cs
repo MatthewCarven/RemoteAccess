@@ -20,9 +20,15 @@ public sealed class SurfaceEncoder
     /// <summary>What the viewer holds once it has applied everything written so far.</summary>
     public Surface? Sent => _sent;
 
+    /// <summary>The last picture was only written in part. Encode it again, or a newer one, for the rest.</summary>
+    public bool Unfinished { get; private set; }
+
     /// <summary>Writes the change from the last picture to this one. Writes nothing and returns false if they match.</summary>
-    public bool Encode(ReadOnlySpan<byte> pixels, int width, int height, ByteWriter output)
+    /// <param name="most">Stop after about this many changed pixels, from the top down.</param>
+    public bool Encode(ReadOnlySpan<byte> pixels, int width, int height, ByteWriter output, int most = int.MaxValue)
     {
+        bool arriving = _sent is null || Unfinished;            // too little there yet for anything to have scrolled
+        Unfinished = false;
         if (pixels.Length < width * height * 4) throw new ArgumentException("Too few pixels for that size.");
         bool resized = _sent is null || _sent.Width != width || _sent.Height != height;
         if (!resized && pixels[..(width * height * 4)].SequenceEqual(_sent!.Pixels)) return false;
@@ -35,15 +41,21 @@ public sealed class SurfaceEncoder
 
         _scrolls.Clear();
         int scrolled = 0;
-        for (int strip = 0; strip < TileCodec.Across(width); strip++)
+        for (int strip = 0; strip < TileCodec.Across(width) && !arriving; strip++)
             if (FindScroll(pixels, strip)) scrolled++;
         output.VarUInt((uint)scrolled);
         output.Bytes(_scrolls.Written);
 
         _tiles.Clear();
         int tileCount = TileCodec.Across(width) * TileCodec.Across(height);
+        long picked = 0;
         for (int i = 0; i < tileCount; i++)
-            if (Changed(pixels, TileCodec.TileAt(i, width, height)) is { IsEmpty: false } changed) _tiles.Add((i, changed));
+        {
+            if (Changed(pixels, TileCodec.TileAt(i, width, height)) is not { IsEmpty: false } changed) continue;
+            if (picked >= most) { Unfinished = true; break; }
+            _tiles.Add((i, changed));
+            picked += changed.Width * changed.Height;
+        }
 
         output.VarUInt((uint)_tiles.Count);
         int previous = -1;
@@ -52,8 +64,9 @@ public sealed class SurfaceEncoder
             output.VarUInt((uint)(i - previous - 1));
             previous = i;
             TileCodec.Write(output, pixels, width * 4, TileCodec.TileAt(i, width, height), changed);
+            for (int y = changed.Y; y < changed.Bottom; y++)
+                pixels.Slice(y * width * 4 + changed.X * 4, changed.Width * 4).CopyTo(_sent.Row(changed.X, y, changed.Width));
         }
-        pixels[..(width * height * 4)].CopyTo(_sent.Pixels);
         return true;
     }
 

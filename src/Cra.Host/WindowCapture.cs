@@ -28,6 +28,7 @@ public sealed unsafe class WindowCapture : IDisposable
     readonly Direct3D11CaptureFramePool _pool;
     readonly GraphicsCaptureSession _session;
     SizeInt32 _poolSize;
+    Direct3D11CaptureFrame? _newest;
     nint _staging;
     int _stagingWidth, _stagingHeight;
 
@@ -48,17 +49,21 @@ public sealed unsafe class WindowCapture : IDisposable
         _session.StartCapture();
     }
 
-    /// <summary>The newest frame since the last call, or false when the window has drawn nothing new.</summary>
-    public bool TryGetFrame(WindowFrame into)
+    /// <summary>The newest frame that wasn't fetched yet, or false when the window has drawn nothing new.</summary>
+    /// <param name="fetch">
+    /// False to leave it for later, which costs next to nothing. Still call this often: Windows stops capturing when its two
+    /// buffers are full, so a frame picked up late would also be an old one.
+    /// </param>
+    public bool TryGetFrame(WindowFrame into, bool fetch = true)
     {
-        Direct3D11CaptureFrame? newest = null;
         while (_pool.TryGetNextFrame() is { } next)
         {
-            newest?.Dispose();
-            newest = next;
+            _newest?.Dispose();
+            _newest = next;
         }
-        if (newest is null) return false;
+        if (_newest is not { } newest || !fetch) return false;
 
+        _newest = null;
         using (newest)
         {
             SizeInt32 content = AtLeastOne(newest.ContentSize);
@@ -136,6 +141,7 @@ public sealed unsafe class WindowCapture : IDisposable
     public void Dispose()
     {
         _session.Dispose();
+        _newest?.Dispose();
         _pool.Dispose();
         if (_staging != 0) { Marshal.Release(_staging); _staging = 0; }
     }

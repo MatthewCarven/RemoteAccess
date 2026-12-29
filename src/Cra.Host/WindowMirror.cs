@@ -6,9 +6,9 @@ namespace Cra.Host;
 /// <summary>
 /// Reads a window the way the taskbar previews it: Windows draws it as a thumbnail inside a helper window of
 /// ours, and we capture the helper. The helper is cloaked, so it is never visible.
-/// Two kinds of window need this, because direct capture gives nothing for them:
+/// Some windows need this, because direct capture gives nothing for them:
 ///   - one that was minimised before we first saw it: the mirror shows its last picture;
-///   - tool and no-activate windows, which include menus, tooltips and the taskbar: the mirror is live.
+///   - tool and no-activate windows, which include menus, tooltips, the taskbar and the desktop: the mirror is live.
 /// </summary>
 public sealed class WindowMirror : IDisposable
 {
@@ -37,7 +37,8 @@ public sealed class WindowMirror : IDisposable
         catch { Dispose(); throw; }
     }
 
-    public bool TryGetFrame(WindowFrame into) => Fit() && _capture!.TryGetFrame(into);
+    /// <summary>Mirrors often report a new frame when nothing changed, so for a big one <paramref name="fetch"/> matters.</summary>
+    public bool TryGetFrame(WindowFrame into, bool fetch = true) => Fit() && _capture!.TryGetFrame(into, fetch);
 
     // Keeps the helper the size of the window it mirrors, so the thumbnail is never scaled.
     bool Fit()

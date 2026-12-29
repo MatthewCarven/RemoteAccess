@@ -82,7 +82,7 @@ knows exactly which frame it got.
 | cloaked by its own program | live | live |
 | minimised | **nothing** | its last picture |
 | minimised before we connected | **nothing** | its last picture, 30-50 ms when the laptop is quiet |
-| a tool or no-activate window (menus, tooltips, the taskbar) | **refused** | live |
+| a tool or no-activate window (menus, tooltips, the taskbar, the desktop itself) | **refused** | live |
 | moved off the screen | frozen | frozen |
 
 - **Direct capture** is `Windows.Graphics.Capture`, and is the normal route. It refuses a window that isn't shown yet,
@@ -98,6 +98,10 @@ knows exactly which frame it got.
 - **Opacity.** A picture includes the transparency of single pixels and of a see-through colour, but not one opacity set for
   the whole window. The host applies that, and skips windows at 0. NVIDIA's overlay is one: it covers the screen all the
   time, and would arrive as solid black.
+- **The wallpaper and desktop icons** are one solid window, `Progman`, which is always at the bottom. After Show Desktop or Task View they
+  can move to windows of class `WorkerW` in the same program, so those count too. That case is untested.
+- A mirror of the desktop reports a new frame at nearly every refresh, though almost none differ. So the host reads it four times
+  a second, and up to 15 times while someone uses the desktop itself. In between it only keeps the newest frame at hand.
 - About one new mirror in 90 is refused because Windows hasn't noticed the helper yet. Trying again at the next refresh works.
 
 ## Windows: sending pictures
@@ -112,6 +116,9 @@ For each window that drew something:
 
 The host sends at most two updates ahead of the viewer's replies. A slow link therefore skips to the newest state and
 never builds a queue. On connecting, the top windows go first.
+
+The wallpaper goes last, in pieces of half a million pixels, one per update. A 4K photo can be over 10 MB, and anything typed
+meanwhile would wait behind it.
 
 ## Windows: what it saves
 

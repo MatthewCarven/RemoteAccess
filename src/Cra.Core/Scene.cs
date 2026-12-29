@@ -12,7 +12,8 @@ public enum PointerShape : byte { Arrow, Text, Wait, Cross, Up, DiagonalDown, Di
 public sealed record WindowInfo(uint Id, string Title, Rect Bounds, WindowState State, uint Owner, bool Active);
 
 /// <summary>A window's newest captured picture, as the host hands it to the encoder.</summary>
-public readonly record struct Picture(byte[] Pixels, int Width, int Height);
+/// <param name="InPieces">Send a big change over several updates, so that nothing else has to wait for all of it.</param>
+public readonly record struct Picture(byte[] Pixels, int Width, int Height, bool InPieces = false);
 
 /// <summary>The host's side of the whole desktop: windows, their stacking order and their pictures.</summary>
 public sealed class SceneEncoder
@@ -20,6 +21,8 @@ public sealed class SceneEncoder
     internal const int MaxWindows = 4096, MaxTitleBytes = 2048;
     /// <summary>The most one update may unpack to: a full surface of incompressible pixels, with room for the rest.</summary>
     internal const int MaxUpdateBytes = 300 << 20;
+    /// <summary>Pixels in one piece of a picture sent in pieces. Half a million of a photo are about 1 MB.</summary>
+    public const int Piece = 1 << 19;
 
     readonly Dictionary<uint, WindowInfo> _sent = [];
     readonly Dictionary<uint, SurfaceEncoder> _surfaces = [];
@@ -31,6 +34,9 @@ public sealed class SceneEncoder
 
     /// <summary>Whether the viewer may use the mouse and keyboard. It is told in the first update.</summary>
     public bool Controllable { get; init; }
+
+    /// <summary>Whether part of this window's last picture is still to be sent. If so, hand it in again.</summary>
+    public bool IsUnfinished(uint id) => _surfaces.TryGetValue(id, out var s) && s.Unfinished;
 
     /// <summary>
     /// The update that takes the viewer from the last scene to this one, or null if nothing changed.
@@ -107,7 +113,7 @@ public sealed class SceneEncoder
             if (!present.Contains(id)) continue;
             if (!_surfaces.TryGetValue(id, out var encoder)) _surfaces[id] = encoder = new SurfaceEncoder();
             _picture.Clear();
-            if (!encoder.Encode(picture.Pixels, picture.Width, picture.Height, _picture)) continue;
+            if (!encoder.Encode(picture.Pixels, picture.Width, picture.Height, _picture, picture.InPieces ? Piece : int.MaxValue)) continue;
             _body.VarUInt(id);
             _body.Bytes(_picture.Written);
             any = true;
