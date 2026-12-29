@@ -247,6 +247,25 @@ public class CoreTests
     }
 
     [Fact]
+    public void A_part_of_the_desktop_looks_like_that_part_of_the_whole_wherever_the_windows_are()
+    {
+        var random = new Random(8);
+        FakeWindow a = new(1, 3, 4, random) { Bounds = new(2, 1, 3, 4) }, b = new(2, 5, 2, random) { Bounds = new(6, 5, 5, 2) };
+        var link = new Link();
+        link.Send(a, b);
+        const int Left = -10, Top = -10;
+        Surface whole = new(40, 40), part = new(4, 3);
+        link.Viewer.Compose(whole, Left, Top);
+        for (int y = Top; y <= 27; y++)
+            for (int x = Left; x <= 26; x++)                // windows end up on every side of it, at every distance
+            {
+                link.Viewer.Compose(part, x, y);
+                for (int row = 0; row < 3; row++)
+                    Assert.True(part.Row(0, row, 4).SequenceEqual(whole.Row(x - Left, y - Top + row, 4)), $"row {row} at {x},{y}");
+            }
+    }
+
+    [Fact]
     public void Fading_a_picture_fades_its_colour_and_its_cover_alike()
     {
         byte[] from = [0, 0, 255, 255, 0, 0, 128, 128, 0, 0, 0, 0], to = new byte[12];        // solid red, half red, nothing

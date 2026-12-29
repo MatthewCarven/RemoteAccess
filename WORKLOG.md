@@ -322,3 +322,22 @@ Matthew tried the wallpaper version, with a console on the desktop: "this is exc
 
 **Not checked**
 - Full screen by hand, two monitors, and Windows+L.
+
+## 2026-12-30, later still: the picture that stood still
+
+Matthew switched to actual size, then to full screen, and Ctrl+Alt+Enter did nothing any more. Full screen showed the old
+1280x720 picture in a corner. Both were one fault: the thread that draws had died, and nothing said so.
+
+**Found**
+- `Scene.Compose` cut rows out of windows that are wholly beside the part on show. Most of the time that is an empty cut. On the
+  last row of the view, or of the window, it starts past the end of the picture and throws. Any window off to the side can do it.
+- Every check had one window as big as the desktop, so none was ever beside the view.
+- The drawing ran as a task nobody waited for, so its failure went nowhere. The viewer looked alive and stood still.
+
+**Changed**
+- Windows that aren't in the part on show are skipped. Only the viewer needed it; the desktop's `cra-host.exe` stays as it is.
+- A failure while drawing now shows Windows Forms' own error box, with the place in the code.
+
+**Checked**
+- A unit test with windows on every side of the view at every distance, and two windows beside the view in the viewer check. Both
+  failed before the fix, the second in the same way Matthew saw. 131 unit tests and all the other checks pass.

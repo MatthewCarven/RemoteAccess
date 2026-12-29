@@ -56,9 +56,9 @@ sealed class DesktopForm : Form
         ResizeRedraw = true;
         BackColor = Color.Black;
         ImeMode = ImeMode.Disable;
+        Shown += async (_, _) => await Task.Run(DrawAsync);     // awaited, so that a failure is shown and not just a picture that stands still
         Shown += async (_, _) =>
         {
-            _ = Task.Run(DrawAsync);
             string ending;
             try
             {

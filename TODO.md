@@ -38,7 +38,8 @@
    - [ ] It takes 4 s to connect. Most of that is starting the host.
 3. [x] **Mouse and keyboard** for the windows half (2026-12-30). Windows are raised, moved, resized and closed as usual, with them.
    - [x] Full screen, in which the Windows key and Alt+Tab go to the other computer (2026-12-30).
-   - [ ] Matthew to try it by hand. Untested: two monitors, and what Windows+L does while the viewer fills the screen.
+   - [x] First try by hand found the picture standing still at actual size, with a window beside the part on show. Fixed.
+   - [ ] Matthew to try it again. Untested: two monitors, and what Windows+L does while the viewer fills the screen.
    - [x] Copy and paste between the two computers: plain text (2026-12-30).
    - [ ] Matthew to try copy and paste by hand. Ctrl+V there with a real program was not tested, only the parts of it.
    - [ ] Copy pictures and files. Perhaps a way to send private text on purpose, such as a password.

@@ -26,6 +26,7 @@ static class Program
         Environment.SetEnvironmentVariable("CRA_SSH", Environment.ProcessPath);
         Environment.SetEnvironmentVariable(PipeName, $"cra-check.{Environment.ProcessId}");
         new Thread(Listen) { IsBackground = true }.Start();
+        Application.ThreadException += (_, e) => Check($"nothing goes wrong inside the viewer: {e.Exception}", false);     // instead of a dialog
         _form = new DesktopForm("pretend@host", 0, null, viewOnly: false);
         _form.Show();
         Resize(1600, 900);
@@ -127,7 +128,7 @@ static class Program
         return _failures == 0 ? 0 : 1;
     }
 
-    /// <summary>Stands in for ssh and the host behind it: one window as big as the desktop, on which every pixel says where it is.</summary>
+    /// <summary>Stands in for ssh and the host behind it: a wall as big as the desktop, on which every pixel says where it is.</summary>
     static int PretendHost()
     {
         using var input = Console.OpenStandardInput();
@@ -139,8 +140,11 @@ static class Program
         var pixels = MemoryMarshal.Cast<byte, uint>(wall.Pixels.AsSpan());
         for (int i = 0; i < pixels.Length; i++) pixels[i] = 0xFF000000 | Pixel(i % DesktopWidth, i / DesktopWidth);
         var all = new Rect(0, 0, DesktopWidth, DesktopHeight);
-        byte[] update = new SceneEncoder { Controllable = true }.Encode([new(1, "wall", all, WindowState.Normal, 0, false)],
-            new Dictionary<uint, Picture> { [1] = new(wall.Pixels, DesktopWidth, DesktopHeight) }, all)!;
+        // Two windows that look just like what is behind them. At actual size they are often off to one side of the view.
+        Rect left = new(40, 300, 900, 1500), right = new(2250, 570, 1110, 1000);
+        byte[] update = new SceneEncoder { Controllable = true }.Encode(
+            [new(2, "left", left, WindowState.Normal, 0, false), new(3, "right", right, WindowState.Normal, 0, true), new(1, "wall", all, WindowState.Normal, 0, false)],
+            new Dictionary<uint, Picture> { [1] = new(wall.Pixels, DesktopWidth, DesktopHeight), [2] = Cut(left), [3] = Cut(right) }, all)!;
         Wire.SendAsync(output, update, default).GetAwaiter().GetResult();
         try
         {
@@ -151,6 +155,13 @@ static class Program
             }
         }
         catch (IOException) { return 0; }
+
+        Picture Cut(Rect from)
+        {
+            var cut = new Surface(from.Width, from.Height);
+            for (int y = 0; y < from.Height; y++) wall.Row(from.X, from.Y + y, from.Width).CopyTo(cut.Row(0, y, from.Width));
+            return new(cut.Pixels, cut.Width, cut.Height);
+        }
     }
 
     static void Listen()

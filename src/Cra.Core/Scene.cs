@@ -207,6 +207,7 @@ public sealed class Scene
             if (w.State == WindowState.Minimised || PictureOf(w.Id) is not { } s) continue;
             var at = new Rect(w.Bounds.X - originX, w.Bounds.Y - originY, s.Width, s.Height);
             var clip = at.Intersect(new Rect(0, 0, target.Width, target.Height));
+            if (clip.IsEmpty) continue;                     // it may be beside the target, and then so is where its rows start
             for (int y = clip.Y; y < clip.Bottom; y++)
                 Blend(s.Row(clip.X - at.X, y - at.Y, clip.Width), target.Row(clip.X, y, clip.Width));
         }
