@@ -8,6 +8,7 @@ public sealed class SshStream : Stream
 {
     readonly Process _ssh;
     readonly StringBuilder _complaints = new();
+    bool _closed;
 
     /// <param name="destination">user@computer</param>
     /// <param name="program">Run there as "program relay", from the home folder. Its input and output are this stream.</param>
@@ -46,8 +47,9 @@ public sealed class SshStream : Stream
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !_closed)
         {
+            _closed = true;
             try { _ssh.StandardInput.Close(); } catch (IOException) { }
             if (!_ssh.WaitForExit(1000)) _ssh.Kill();
             _ssh.Dispose();

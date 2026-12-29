@@ -5,8 +5,8 @@ Remote access to Windows machines, in two halves:
 - **Consoles** (`cra`): consoles that stay open and are shared. Claude reads and types through commands while a person
   watches and types in an ordinary Windows Terminal tab. Works on this computer, and on others through SSH.
 - **Windows** (`cra-host`, `cra-view`): a remote desktop that sends each window's own picture, hidden parts included, so
-  moving a window or bringing it to the front costs a few bytes. View-only for now. Works on this computer, and on
-  others through SSH.
+  moving a window or bringing it to the front costs a few bytes. Look at this computer, or use another one through SSH
+  with your mouse and keyboard.
 
 Build and test everything from PowerShell 7 with `.\check.ps1`. Add `-NoWindows` to skip the checks that open windows.
 
@@ -72,12 +72,17 @@ Its SSH must run commands through cmd (the default), not PowerShell, which can m
 
     .\try.ps1        shares this desktop with a viewer beside it; close the viewer to stop
 
-**Another computer's desktop**, view-only. `cra-view` is at `src\Cra.Viewer\bin\Release\net10.0-windows\cra-view.exe`:
+**Another computer's desktop**, to see and use. `cra-view` is at `src\Cra.Viewer\bin\Release\net10.0-windows\cra-view.exe`:
 
-    cra-view --on user@computer
+    cra-view --on user@computer                 add --view-only to just look
 
-Someone has to be logged on there. The host starts when you connect, shows a minimised window called "cra: showing this
-desktop to a viewer" for as long as you look, and ends 15 seconds after you leave. Closing that window stops the sharing.
+While the viewer is the active window, everything you type goes there, Alt+F4 included. The Windows key, Alt+Tab,
+Ctrl+Alt+Del, Print Screen and the volume and media keys stay here. Click another window, or Alt+Tab, to leave: whatever
+you were holding down is let go over there. UAC prompts and the lock screen can't be seen or used.
+
+Someone has to be logged on there. The host starts when you connect, shows a minimised window called "cra: a viewer can
+see and use this desktop" for as long as you're there, and ends 15 seconds after you leave. Closing that window stops it.
+To never allow the mouse and keyboard, add `--view-only` after `--behind-ssh` in the task below.
 It sends at most 6 MB a second, so that it doesn't crowd out the rest of the network (`--limit` changes that).
 
 That computer needs the same SSH server, and `cra-host.exe` in the `cra` folder in your home folder. Publish it with the

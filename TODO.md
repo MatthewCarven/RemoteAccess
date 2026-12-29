@@ -3,7 +3,7 @@
 ## Matthew's
 
 - [x] `git init` here (done 2026-12-20).
-- [ ] Look at the desktop with the real viewer (`cra-view --on user@computer`). So far only counted and measured from here.
+- [ ] Use the desktop with the real viewer (`cra-view --on user@computer`): how it looks, and how the mouse and typing feel.
 - [x] A licence: MIT (Matthew, 2026-12-30).
 - [ ] Delete the empty `ClaudeVNC` folder next door. Something still had it open on 2026-12-20, probably this Claude session.
 - [x] Try the shared console by hand (done 2026-12-20, in Windows Terminal Preview): typing, Ctrl+\, Ctrl+], and Claude typing.
@@ -34,7 +34,10 @@
    - [ ] A 4K desktop shrunk to fit a laptop is hard to read. Actual size with panning, or just one window at a time?
    - [ ] Reconnect by itself after the network drops.
    - [ ] It takes 4 s to connect. Most of that is starting the host.
-3. [ ] **Mouse and keyboard** for the windows half. Also raise, close, move and resize from the viewer.
+3. [x] **Mouse and keyboard** for the windows half (2026-12-30). Windows are raised, moved, resized and closed as usual, with them.
+   - [ ] A way to send the Windows key and Alt+Tab, perhaps when the viewer is full screen.
+   - [ ] Copy and paste between the two computers.
+   - [ ] Say so in the viewer when Windows refuses the input (lock screen, UAC, administrator windows).
 4. [ ] **Seamless mode**: each remote window as a real window on the viewer's desktop, with its own taskbar preview.
 5. [ ] **Hidden windows cost less**: capture covered windows less often, and let the viewer say what it is showing.
 6. [ ] **Video**: a lossy codec for tiles that change many times a second. Check its patent position first.
@@ -49,7 +52,7 @@
 ## Smaller: windows
 
 - [ ] The wallpaper and desktop icons. The viewer shows plain dark grey there.
-- [ ] Cursor position and shape. The mouse pointer isn't sent at all yet.
+- [ ] Pointers that programs draw themselves show as an arrow. The other person's mouse moves aren't shown.
 - [ ] Windows on other virtual desktops. Capture works on a window cloaked by its own program; one cloaked by Windows is untested.
 - [ ] A cache of tiles seen before (switching browser tabs, blinking carets). Sideways scrolling.
 - [ ] Two monitors, and monitors at different scales. Untested.

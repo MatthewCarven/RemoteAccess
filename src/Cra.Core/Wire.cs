@@ -18,7 +18,7 @@ public static class Wire
     public const int MaxUnanswered = 2;
     /// <summary>A window property the viewer sets on itself. The host skips such windows, or a viewer on the same computer would show itself for ever.</summary>
     public const string ViewerMark = "cra-viewer";
-    internal static ReadOnlySpan<byte> Magic => "CRA\x01"u8;
+    internal static ReadOnlySpan<byte> Magic => "CRA\x02"u8;
 
     public static async Task SendAsync(Stream stream, ReadOnlyMemory<byte> message, CancellationToken stop, Pace? pace = null)
     {
@@ -78,6 +78,8 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
     public int Limit { get; init; }
     /// <summary>If set, <see cref="RunAsync"/> ends after this long without a viewer.</summary>
     public TimeSpan? LeaveAfter { get; init; }
+    /// <summary>Makes what acts on a viewer's mouse and keyboard, for each viewer. Without it they are ignored.</summary>
+    public Func<Action<InputEvent>>? Control { get; init; }
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
     public event Action<string>? Log;
 
@@ -165,7 +167,8 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
         var pace = Limit > 0 ? new Pace(Limit) : null;
         using var done = CancellationTokenSource.CreateLinkedTokenSource(stop);
         using var credit = new SemaphoreSlim(Wire.MaxUnanswered, Wire.MaxUnanswered);
-        Task answers = ReadAnswersAsync(stream, credit, done);
+        using var gate = Control is null ? null : new InputGate(Control());       // lets go of everything once the answers have ended
+        Task answers = ReadAnswersAsync(stream, credit, gate, done);
         var (tick, owner) = start();
         try
         {
@@ -190,14 +193,19 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
         }
     }
 
-    static async Task ReadAnswersAsync(Stream stream, SemaphoreSlim credit, CancellationTokenSource done)
+    static async Task ReadAnswersAsync(Stream stream, SemaphoreSlim credit, InputGate? gate, CancellationTokenSource done)
     {
         try
         {
             while (true)
             {
-                await Wire.ReceiveAsync(stream, 0, done.Token);         // an answer is an empty message
-                try { credit.Release(); }
+                byte[] message = await Wire.ReceiveAsync(stream, InputEvent.MaxMessage, done.Token);
+                if (message.Length > 0)
+                {
+                    if (gate is not null) foreach (var e in InputEvent.Unpack(message)) gate.Apply(e);
+                    continue;
+                }
+                try { credit.Release(); }                               // an empty message answers an update
                 catch (SemaphoreFullException) { throw new ProtocolException("the viewer answered an update it wasn't sent."); }
             }
         }
@@ -217,16 +225,36 @@ public static class ViewerClient
     }
 
     /// <summary>The same over a connection that is already there, such as SSH to a <see cref="HostRelay"/>, which needs no token.</summary>
-    public static async Task RunAsync(Stream stream, byte[]? token, Scene scene, Action<int> updated, CancellationToken stop)
+    /// <param name="input">What the person at the viewer does, if they may.</param>
+    public static async Task RunAsync(Stream stream, byte[]? token, Scene scene, Action<int> updated, CancellationToken stop, InputQueue? input = null)
     {
         token ??= new byte[Wire.TokenBytes];
         await Wire.SendAsync(stream, (byte[])[.. Wire.Magic, .. token], stop);
-        while (true)
+        using var done = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        using var turn = new SemaphoreSlim(1, 1);               // answers and input share the way back
+        async Task Send(ReadOnlyMemory<byte> message)
         {
-            byte[] update = await Wire.ReceiveAsync(stream, SceneEncoder.MaxUpdateBytes, stop);
-            lock (scene) scene.Apply(update);
-            updated(update.Length);
-            await Wire.SendAsync(stream, ReadOnlyMemory<byte>.Empty, stop);
+            await turn.WaitAsync(done.Token);
+            try { await Wire.SendAsync(stream, message, done.Token); }
+            finally { turn.Release(); }
+        }
+        async Task SendInput() { while (true) await Send(await input.TakeAsync(done.Token)); }
+
+        Task sending = input is null ? Task.CompletedTask : SendInput();
+        try
+        {
+            while (true)
+            {
+                byte[] update = await Wire.ReceiveAsync(stream, SceneEncoder.MaxUpdateBytes, stop);
+                lock (scene) scene.Apply(update);
+                updated(update.Length);
+                await Send(ReadOnlyMemory<byte>.Empty);
+            }
+        }
+        finally
+        {
+            done.Cancel();
+            try { await sending; } catch { /* the reading side says what went wrong */ }
         }
     }
 }

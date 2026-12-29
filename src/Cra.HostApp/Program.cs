@@ -8,13 +8,14 @@ const string Help = """
       --port N     listen on this port (default 47800), on this computer only
       --pid N      share only the windows of one process
       --limit MB   send at most this many megabytes a second
-    cra-host --behind-ssh [--limit MB]
-      for viewers on other computers, who come in through SSH. Sends at most 6 MB a second
-      unless told otherwise, and ends 15 seconds after the last viewer has left
+    cra-host --behind-ssh [--limit MB] [--view-only]
+      for viewers on other computers, who come in through SSH. They can use the mouse and
+      keyboard, unless --view-only. Sends at most 6 MB a second unless told otherwise, and
+      ends 15 seconds after the last viewer has left
     cra-host relay
       what "cra-view --on" runs through SSH. It has the host started by the scheduled task
       "cra shared windows" when it isn't running
-    View-only. Press Ctrl+C to stop sharing.
+    A viewer on this same computer can only look. Press Ctrl+C to stop sharing.
     """;
 string keyFile = Path.Combine(AppContext.BaseDirectory, "cra-host.key");
 
@@ -31,11 +32,11 @@ if (args is ["relay"])
 
 int port = Wire.DefaultPort, limit = 0;
 int? onlyProcess = null;
-bool behindSsh = args.Contains("--behind-ssh");
+bool behindSsh = args.Contains("--behind-ssh"), control = behindSsh && !args.Contains("--view-only");
 if (behindSsh) (port, limit) = (0, 6);
 for (int i = 0; i < args.Length; i++)
 {
-    if (args[i] == "--behind-ssh") { }
+    if (args[i] is "--behind-ssh" or "--view-only") { }
     else if (args[i] == "--port" && !behindSsh && i + 1 < args.Length && int.TryParse(args[++i], out int p)) port = p;
     else if (args[i] == "--pid" && i + 1 < args.Length && int.TryParse(args[++i], out int pid)) onlyProcess = pid;
     else if (args[i] == "--limit" && i + 1 < args.Length && int.TryParse(args[++i], out int mb) && mb is > 0 and <= 1000) limit = mb;
@@ -49,15 +50,16 @@ for (int i = 0; i < args.Length; i++)
 byte[] token = RandomNumberGenerator.GetBytes(Wire.TokenBytes);
 var server = new HostServer(port, token, () =>
 {
-    var engine = new HostEngine(onlyProcess);
+    var engine = new HostEngine(onlyProcess, control);
     return (engine.Tick, engine);
-}) { Limit = limit * 1_000_000, LeaveAfter = behindSsh ? TimeSpan.FromSeconds(15) : null };
+}) { Limit = limit * 1_000_000, LeaveAfter = behindSsh ? TimeSpan.FromSeconds(15) : null, Control = control ? () => MouseAndKeyboard.Act : null };
 server.Log += line => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {line}");
 try { server.Listen(); }
 catch (System.Net.Sockets.SocketException e) { Console.WriteLine($"Can't listen on port {port}: {e.Message}"); return 1; }
 
-if (!Console.IsOutputRedirected) Console.Title = "cra: showing this desktop to a viewer (close this to stop)";
-Console.WriteLine(onlyProcess is null ? "Sharing every open window on this desktop, view-only." : $"Sharing the windows of process {onlyProcess}, view-only.");
+if (!Console.IsOutputRedirected) Console.Title = control ? "cra: a viewer can see and use this desktop (close this to stop)" : "cra: a viewer can see this desktop (close this to stop)";
+Console.WriteLine(onlyProcess is null ? "Sharing every open window on this desktop." : $"Sharing the windows of process {onlyProcess}.");
+Console.WriteLine(control ? "The viewer can use the mouse and keyboard." : "The viewer can only look.");
 if (behindSsh) Console.WriteLine("Only for this user's own viewers, through SSH. Ends by itself when they have left.");
 else
 {

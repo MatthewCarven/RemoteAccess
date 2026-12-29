@@ -216,3 +216,26 @@ Matthew ran `try.ps1` on the laptop and sent a screenshot. The app, its terminal
 **Not checked**
 - How it looks and feels in the real viewer, with a person at the keyboard. A busy 4K window, such as a video, on that link.
 - What it says when nobody is logged on there.
+
+## 2026-12-30, later still: mouse and keyboard
+
+**Done**
+- `cra-view --on` now uses the desktop, not just shows it: mouse, side buttons, both wheels, keys, characters without a key, the
+  lock keys and the pointer's shape. `--view-only` at either end turns that off. The protocol is now version 2.
+- The viewer draws on another thread, so a 4K picture no longer holds up the mouse, and averages when it shrinks, which keeps
+  small text clearer.
+- MIT licence.
+
+**Found, and fixed**
+- Closing an SSH connection twice threw an error.
+
+**Checked**
+- 115 unit tests, 13 of them new, and `check.ps1`: all passed.
+- The real viewer, off the screen, against a pretend 4K host that writes down its input: every click on the right pixel, Alt+F4
+  passed on, the Windows key kept here. 28 updates a second while a video-sized patch kept changing.
+- On the desktop, with a small test window there and nobody at it: clicks on the exact pixel, a drag, a double click, a right-click
+  menu shown as its own window, "Hello!7" and an emoji typed, Caps Lock on and off again, and a window dragged by its title.
+  Leaving with Ctrl and Shift held let go of both. A key press shows here 63 to 109 ms later.
+
+**Not checked**
+- A person using it. Games. Keyboard layouts other than US. More than one monitor.

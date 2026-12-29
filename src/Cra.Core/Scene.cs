@@ -5,6 +5,9 @@ namespace Cra.Core;
 
 public enum WindowState : byte { Normal, Minimised, Maximised }
 
+/// <summary>The mouse pointer's shape on the host. Programs' own shapes show as an arrow.</summary>
+public enum PointerShape : byte { Arrow, Text, Wait, Cross, Up, DiagonalDown, DiagonalUp, Sideways, UpDown, Move, No, Hand, Busy, Help }
+
 /// <summary>Everything about a remote window except its picture. Moving one costs a few bytes, never pixels.</summary>
 public sealed record WindowInfo(uint Id, string Title, Rect Bounds, WindowState State, uint Owner, bool Active);
 
@@ -23,12 +26,17 @@ public sealed class SceneEncoder
     readonly ByteWriter _body = new(), _picture = new();
     uint[] _order = [];
     Rect _desktop;
+    PointerShape _pointer;
+    bool _told;
+
+    /// <summary>Whether the viewer may use the mouse and keyboard. It is told in the first update.</summary>
+    public bool Controllable { get; init; }
 
     /// <summary>
     /// The update that takes the viewer from the last scene to this one, or null if nothing changed.
     /// <paramref name="windows"/> runs from the top of the stack down.
     /// </summary>
-    public byte[]? Encode(IReadOnlyList<WindowInfo> windows, IReadOnlyDictionary<uint, Picture> pictures, Rect desktop = default)
+    public byte[]? Encode(IReadOnlyList<WindowInfo> windows, IReadOnlyDictionary<uint, Picture> pictures, Rect desktop = default, PointerShape pointer = default)
     {
         _body.Clear();
         bool any = false;
@@ -62,8 +70,15 @@ public sealed class SceneEncoder
         }
 
         bool reordered = !order.AsSpan().SequenceEqual(_order);
-        bool resized = desktop != _desktop;
-        _body.Byte((byte)((reordered ? 1 : 0) | (resized ? 2 : 0)));
+        bool resized = desktop != _desktop, reshaped = pointer != _pointer, tell = Controllable && !_told;
+        _body.Byte((byte)((reordered ? 1 : 0) | (resized ? 2 : 0) | (reshaped ? 4 : 0) | (tell ? 8 : 0)));
+        if (tell) any = _told = true;
+        if (reshaped)
+        {
+            _body.Byte((byte)pointer);
+            _pointer = pointer;
+            any = true;
+        }
         if (resized)
         {
             _body.VarInt(desktop.X);
@@ -114,6 +129,9 @@ public sealed class Scene
     public IEnumerable<WindowInfo> Windows => _order.Select(id => _windows[id]);
     /// <summary>The area all the host's monitors cover. Its corner isn't always 0,0.</summary>
     public Rect Desktop { get; private set; }
+    public PointerShape Pointer { get; private set; }
+    /// <summary>The host accepts this viewer's mouse and keyboard.</summary>
+    public bool Controllable { get; private set; }
     public Surface? PictureOf(uint id) => _surfaces.GetValueOrDefault(id);
 
     public void Apply(ReadOnlySpan<byte> update)
@@ -135,7 +153,9 @@ public sealed class Scene
             _windows[id] = new(id, body.Text(SceneEncoder.MaxTitleBytes), bounds, (WindowState)(flags & 0x7F), owner, (flags & 0x80) != 0);
         }
         byte parts = body.Byte();
-        if (parts > 3) throw new ProtocolException("Unknown parts in an update.");
+        if (parts > 15) throw new ProtocolException("Unknown parts in an update.");
+        if ((parts & 8) != 0) Controllable = true;
+        if ((parts & 4) != 0) Pointer = (PointerShape)body.Count((int)PointerShape.Help);
         if ((parts & 2) != 0)
             Desktop = new(Coordinate(body.VarInt()), Coordinate(body.VarInt()), body.Count(Surface.MaxSide), body.Count(Surface.MaxSide));
         if ((parts & 1) != 0)

@@ -89,7 +89,8 @@ public static unsafe class WindowList
 }
 
 /// <summary>Watches the windows and turns what changed into updates. One per connected viewer.</summary>
-public sealed class HostEngine(int? onlyProcess = null) : IDisposable
+/// <param name="controllable">What to tell the viewer about using the mouse and keyboard. Acting on them is <see cref="HostServer.Control"/>.</param>
+public sealed class HostEngine(int? onlyProcess = null, bool controllable = false) : IDisposable
 {
     /// <summary>New pictures per update. Connecting sends the top windows first and the buried ones after.</summary>
     const long PixelBudget = 8 << 20;
@@ -115,7 +116,7 @@ public sealed class HostEngine(int? onlyProcess = null) : IDisposable
 
     readonly D3D _d3d = new();
     readonly HelperWindows _helpers = new();
-    readonly SceneEncoder _encoder = new();
+    readonly SceneEncoder _encoder = new() { Controllable = controllable };
     readonly Dictionary<nint, Tracked> _tracked = [];
     uint _nextId = 1;
 
@@ -168,7 +169,7 @@ public sealed class HostEngine(int? onlyProcess = null) : IDisposable
             pixels += size;
             t.Fresh = false;
         }
-        return _encoder.Encode(infos, pictures, WindowList.Desktop());
+        return _encoder.Encode(infos, pictures, WindowList.Desktop(), Pointer.Now());
     }
 
     void Look(Tracked t, LiveWindow w)

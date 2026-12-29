@@ -152,3 +152,15 @@ Between computers, SSH does the login and the encryption:
 - The host runs only while someone looks. A new viewer takes over from the last one, which may be a connection that died
   without saying so.
 - Sending is paced, also within one big picture, so that a busy 4K desktop can't fill the network.
+
+## Windows: mouse and keyboard
+
+- The viewer sends what a person does, not what it should lead to: moves in the host's own pixels, buttons, wheel, keys.
+  Moves that pile up on a slow link become one. The host replays them with `SendInput`.
+- A key goes as its virtual key and its scan code together, so ordinary programs and games both understand it. Characters
+  without a key, such as emoji, go as text. Caps, Num and Scroll Lock are matched when the viewer becomes active.
+- The host remembers what a viewer holds down, and lets go of it when the viewer goes inactive or away. If Alt is among it,
+  an unassigned key is tapped first, or letting go would open a menu.
+- The host sends the pointer's shape, not a picture of it. The viewer uses its own pointer, so it never lags.
+- Only a host started with `--behind-ssh` accepts any of this. Whoever gets that far has an SSH login, which can already
+  run anything there. A viewer on the same computer can only look, or it would be moving its own mouse.
