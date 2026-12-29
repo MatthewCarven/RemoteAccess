@@ -3,7 +3,7 @@
 ## Matthew's
 
 - [x] `git init` here (done 2026-12-20).
-- [ ] Use the desktop with the real viewer (`cra-view --on user@computer`): how it looks, and how the mouse and typing feel.
+- [x] Use the desktop with the real viewer (`cra-view --on user@computer`). "Seems to work well" (Matthew, 2026-12-30).
 - [x] A licence: MIT (Matthew, 2026-12-30).
 - [ ] Delete the empty `ClaudeVNC` folder next door. Something still had it open on 2026-12-20, probably this Claude session.
 - [x] Try the shared console by hand (done 2026-12-20, in Windows Terminal Preview): typing, Ctrl+\, Ctrl+], and Claude typing.

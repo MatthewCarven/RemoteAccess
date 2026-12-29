@@ -239,3 +239,5 @@ Matthew ran `try.ps1` on the laptop and sent a screenshot. The app, its terminal
 
 **Not checked**
 - A person using it. Games. Keyboard layouts other than US. More than one monitor.
+
+Matthew then tried it by hand: "That seems to work well". No details yet on games, video or how readable the shrunk 4K picture is.
