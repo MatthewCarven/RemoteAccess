@@ -1,12 +1,15 @@
+using System.Text;
+
 namespace Cra.Core;
 
-public enum InputKind : byte { Move, Button, Wheel, Key, Text, Locks, ReleaseAll }
+public enum InputKind : byte { Move, Button, Wheel, Key, Text, Locks, ReleaseAll, Copied }
 
 /// <summary>
 /// One thing a person did at the viewer. What A and B hold depends on the kind:
 /// Move: a point on the host's desktop. Button: 0 left, 1 right, 2 middle, 3 and 4 the side buttons. Wheel: how far, 120 a
-/// notch. Key: Windows' virtual key and scan code. Text: one UTF-16 unit typed without a key. Locks: caps 1, num 2, scroll 4.
-/// Flag is "down" for buttons and keys, and "sideways" for the wheel.
+/// notch. Key: Windows' virtual key and scan code. Text: one UTF-16 unit typed without a key. Locks: caps 1, num 2, scroll 4,
+/// sent when the viewer becomes the active window. ReleaseAll: sent when it no longer is. Copied: Text is on the viewer's
+/// clipboard. Flag is "down" for buttons and keys, and "sideways" for the wheel.
 /// </summary>
 public readonly record struct InputEvent(InputKind Kind, int A = 0, int B = 0, bool Flag = false, bool Extended = false)
 {
@@ -14,11 +17,18 @@ public readonly record struct InputEvent(InputKind Kind, int A = 0, int B = 0, b
     public const int MaxMessage = 4096;
     const int MaxSize = 11;
 
+    public string? Text { get; init; }
+
     public static byte[] Pack(List<InputEvent> waiting)
     {
+        if (waiting[0] is { Kind: InputKind.Copied } copied)        // a message of its own, as it can be long
+        {
+            waiting.RemoveAt(0);
+            return [(byte)InputKind.Copied, .. Encoding.UTF8.GetBytes(copied.Text!)];
+        }
         var w = new ByteWriter();
         int taken = 0;
-        while (taken < waiting.Count && w.Length <= MaxMessage - MaxSize)
+        while (taken < waiting.Count && w.Length <= MaxMessage - MaxSize && waiting[taken].Kind != InputKind.Copied)
         {
             var e = waiting[taken++];
             w.Byte((byte)((int)e.Kind | (e.Flag ? 0x40 : 0) | (e.Extended ? 0x80 : 0)));
@@ -32,6 +42,8 @@ public readonly record struct InputEvent(InputKind Kind, int A = 0, int B = 0, b
 
     public static List<InputEvent> Unpack(ReadOnlySpan<byte> message)
     {
+        if (message is [(byte)InputKind.Copied, .. var text]) return [new(InputKind.Copied) { Text = Encoding.UTF8.GetString(text) }];
+        if (message.Length > MaxMessage) throw new ProtocolException("the viewer sent too much input at once.");
         var r = new ByteReader(message);
         List<InputEvent> events = [];
         while (!r.AtEnd)
@@ -104,7 +116,7 @@ public sealed class InputGate(Action<InputEvent> act) : IDisposable
     {
         switch (e.Kind)
         {
-            case InputKind.ReleaseAll: ReleaseAll(); return;
+            case InputKind.ReleaseAll: ReleaseAll(); break;
             case InputKind.Button or InputKind.Key when e.Flag: _held[(e.Kind, e.A)] = e; break;
             // Let go of here, but pressed somewhere else: the far side never saw it go down.
             case InputKind.Button or InputKind.Key when !_held.Remove((e.Kind, e.A)): return;

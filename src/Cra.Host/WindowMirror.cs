@@ -130,6 +130,14 @@ public sealed class HelperWindows : IDisposable
         return result != 0 ? result : throw new COMException("No helper window could be made.");
     }
 
+    /// <summary>Runs something on this thread with a window that belongs to it. False if it says so, or takes too long.</summary>
+    public bool With(Func<nint, bool> work)
+    {
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Run(() => { try { done.SetResult(work(_owner)); } catch (Exception e) { done.SetException(e); } });
+        return done.Task.Wait(1000) && done.Task.Result;
+    }
+
     internal void Destroy(nint hwnd) => Run(() => DestroyWindow(hwnd));
 
     void Run(Action action)

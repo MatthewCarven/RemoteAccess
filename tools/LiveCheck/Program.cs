@@ -165,7 +165,7 @@ sealed class Link : IAsyncDisposable
         var server = new HostServer(0, token, () =>
         {
             var engine = new HostEngine(Environment.ProcessId);
-            return (engine.Tick, engine);
+            return (engine.Tick, null, engine);
         });
         server.Listen();
         _host = Task.Run(() => server.RunAsync(_stop.Token));

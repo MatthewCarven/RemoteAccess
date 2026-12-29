@@ -80,9 +80,13 @@ While the viewer is the active window, everything you type goes there, Alt+F4 in
 Ctrl+Alt+Del, Print Screen and the volume and media keys stay here. Click another window, or Alt+Tab, to leave: whatever
 you were holding down is let go over there. UAC prompts and the lock screen can't be seen or used.
 
+**Copy and paste** works both ways, for plain text up to 1 MB. Text you copied here goes over when you use the viewer.
+Text copied there comes here only if it was copied while you were using the viewer. What a program marks as private, as
+many password managers do, isn't passed on. The viewer's title says so when something was held back.
+
 Someone has to be logged on there. The host starts when you connect, shows a minimised window called "cra: a viewer can
 see and use this desktop" for as long as you're there, and ends 15 seconds after you leave. Closing that window stops it.
-To never allow the mouse and keyboard, add `--view-only` after `--behind-ssh` in the task below.
+To never allow the mouse and keyboard, (or the clipboard), add `--view-only` after `--behind-ssh` in the task below.
 It sends at most 6 MB a second, so that it doesn't crowd out the rest of the network (`--limit` changes that).
 
 That computer needs the same SSH server, and `cra-host.exe` in the `cra` folder in your home folder. Publish it with the

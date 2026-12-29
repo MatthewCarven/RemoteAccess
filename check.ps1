@@ -17,13 +17,17 @@ if ($code -ne 0) {
     "BUILD FAILED"; exit 1
 }
 
-# Neither of these depends on timing or on the other, so they share the wait.
+# None of these depends much on timing or on the others, so they share the wait.
 $tests = Start-ThreadJob { param($r, $l) dotnet test "$r\tests\Cra.Tests\Cra.Tests.csproj" -c Release --no-build --nologo --logger 'console;verbosity=normal' *> "$l\tests.log"; $LASTEXITCODE } -ArgumentList $root, $logs
+$clip = Start-ThreadJob { param($r, $l, $w) & "$r\tools\ClipboardCheck\$w\ClipboardCheck.exe" *> "$l\clipboard.log"; $LASTEXITCODE } -ArgumentList $root, $logs, $win
 $bench = Start-ThreadJob { param($r, $l) & "$r\tools\ByteBench\bin\Release\net10.0-windows\ByteBench.exe" *> "$l\bytes.log"; $LASTEXITCODE } -ArgumentList $root, $logs
 if ((Receive-Job $tests -Wait) -ne 0) { $failed += 'unit tests' }
 if ((Receive-Job $bench -Wait) -ne 0) { $failed += 'byte benchmark' }
+if ((Receive-Job $clip -Wait) -ne 0) { $failed += 'clipboard' }
 "== Unit tests"
 Get-Content "$logs\tests.log" | Where-Object { $_ -cmatch '^\s+Failed |Assert|Expected:|Actual:|Total tests|^\s+Passed:|^\s+Failed:' }
+"`n== Clipboard, in a hidden window station of its own"
+Get-Content "$logs\clipboard.log"
 "`n== Bytes sent"
 Get-Content "$logs\bytes.log"
 

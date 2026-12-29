@@ -36,7 +36,9 @@
    - [ ] It takes 4 s to connect. Most of that is starting the host.
 3. [x] **Mouse and keyboard** for the windows half (2026-12-30). Windows are raised, moved, resized and closed as usual, with them.
    - [ ] A way to send the Windows key and Alt+Tab, perhaps when the viewer is full screen.
-   - [ ] Copy and paste between the two computers.
+   - [x] Copy and paste between the two computers: plain text (2026-12-30).
+   - [ ] Matthew to try copy and paste by hand. Ctrl+V there with a real program was not tested, only the parts of it.
+   - [ ] Copy pictures and files. Perhaps a way to send private text on purpose, such as a password.
    - [ ] Say so in the viewer when Windows refuses the input (lock screen, UAC, administrator windows).
 4. [ ] **Seamless mode**: each remote window as a real window on the viewer's desktop, with its own taskbar preview.
 5. [ ] **Hidden windows cost less**: capture covered windows less often, and let the viewer say what it is showing.

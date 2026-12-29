@@ -36,7 +36,7 @@ public sealed class SceneEncoder
     /// The update that takes the viewer from the last scene to this one, or null if nothing changed.
     /// <paramref name="windows"/> runs from the top of the stack down.
     /// </summary>
-    public byte[]? Encode(IReadOnlyList<WindowInfo> windows, IReadOnlyDictionary<uint, Picture> pictures, Rect desktop = default, PointerShape pointer = default)
+    public byte[]? Encode(IReadOnlyList<WindowInfo> windows, IReadOnlyDictionary<uint, Picture> pictures, Rect desktop = default, PointerShape pointer = default, Copied? copied = null)
     {
         _body.Clear();
         bool any = false;
@@ -71,12 +71,18 @@ public sealed class SceneEncoder
 
         bool reordered = !order.AsSpan().SequenceEqual(_order);
         bool resized = desktop != _desktop, reshaped = pointer != _pointer, tell = Controllable && !_told;
-        _body.Byte((byte)((reordered ? 1 : 0) | (resized ? 2 : 0) | (reshaped ? 4 : 0) | (tell ? 8 : 0)));
+        _body.Byte((byte)((reordered ? 1 : 0) | (resized ? 2 : 0) | (reshaped ? 4 : 0) | (tell ? 8 : 0) | (copied is null ? 0 : 16)));
         if (tell) any = _told = true;
         if (reshaped)
         {
             _body.Byte((byte)pointer);
             _pointer = pointer;
+            any = true;
+        }
+        if (copied is { } c)
+        {
+            _body.Byte((byte)c.Found);
+            if (c.Found == Found.Text) _body.Text(c.Text!);
             any = true;
         }
         if (resized)
@@ -132,6 +138,9 @@ public sealed class Scene
     public PointerShape Pointer { get; private set; }
     /// <summary>The host accepts this viewer's mouse and keyboard.</summary>
     public bool Controllable { get; private set; }
+    /// <summary>The last thing copied on the host while this viewer was in use, and how many there have been.</summary>
+    public Copied Copied { get; private set; }
+    public int Copies { get; private set; }
     public Surface? PictureOf(uint id) => _surfaces.GetValueOrDefault(id);
 
     public void Apply(ReadOnlySpan<byte> update)
@@ -153,9 +162,15 @@ public sealed class Scene
             _windows[id] = new(id, body.Text(SceneEncoder.MaxTitleBytes), bounds, (WindowState)(flags & 0x7F), owner, (flags & 0x80) != 0);
         }
         byte parts = body.Byte();
-        if (parts > 15) throw new ProtocolException("Unknown parts in an update.");
+        if (parts > 31) throw new ProtocolException("Unknown parts in an update.");
         if ((parts & 8) != 0) Controllable = true;
         if ((parts & 4) != 0) Pointer = (PointerShape)body.Count((int)PointerShape.Help);
+        if ((parts & 16) != 0)
+        {
+            var found = (Found)body.Count((int)Found.Private);
+            Copied = new(found, found == Found.Text ? body.Text(Copied.MaxBytes) : null);
+            Copies++;
+        }
         if ((parts & 2) != 0)
             Desktop = new(Coordinate(body.VarInt()), Coordinate(body.VarInt()), body.Count(Surface.MaxSide), body.Count(Surface.MaxSide));
         if ((parts & 1) != 0)

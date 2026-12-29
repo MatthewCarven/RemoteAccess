@@ -162,5 +162,11 @@ Between computers, SSH does the login and the encryption:
 - The host remembers what a viewer holds down, and lets go of it when the viewer goes inactive or away. If Alt is among it,
   an unassigned key is tapped first, or letting go would open a menu.
 - The host sends the pointer's shape, not a picture of it. The viewer uses its own pointer, so it never lags.
+- **Copy and paste** is plain text, up to 1 MB. The viewer offers what is on its clipboard when it becomes active and before
+  each click and key, so the text always gets there ahead of the Ctrl+V. The host sends what was copied while the viewer
+  was in use, or within 2 s after, and nothing older. What came from the other side is never sent back.
+- Text marked as private (`ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, or
+  `CanIncludeInClipboardHistory` at 0) stays where it is. The viewer's title says so.
+- Reading the clipboard can hang on the program that owns it, so another thread does it and gets half a second.
 - Only a host started with `--behind-ssh` accepts any of this. Whoever gets that far has an SSH login, which can already
   run anything there. A viewer on the same computer can only look, or it would be moving its own mouse.

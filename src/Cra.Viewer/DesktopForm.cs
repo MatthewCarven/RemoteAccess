@@ -2,6 +2,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using Cra.Core;
+using Cra.Host;
 using Keys = System.Windows.Forms.Keys;
 
 namespace Cra.Viewer;
@@ -18,12 +19,13 @@ sealed class DesktopForm : Form
     readonly SemaphoreSlim _changed = new(0);
     string _name;
     readonly bool _viewOnly;
+    readonly ViewerCopying _copying;
     Bitmap? _picture;
     Fit _fit;
     long _view;                 // the window's size, for the drawing thread: width in the high half
     long _received;
-    int _updates;
-    bool _control, _typedWithoutKey;
+    int _updates, _copies;
+    bool _control, _inFront, _typedWithoutKey;
 
     /// <summary>Where cra-host lives on the far computer, from the home folder SSH starts in. CRA_REMOTE_HOST overrides it.</summary>
     static string RemoteProgram => Environment.GetEnvironmentVariable("CRA_REMOTE_HOST") is { Length: > 0 } path ? path : @"cra\cra-host.exe";
@@ -33,6 +35,7 @@ sealed class DesktopForm : Form
     {
         _name = computer ?? "cra-view";
         _viewOnly = viewOnly;
+        _copying = new(new WindowsClipboard(work => work(Handle)), _input);
         Text = $"{_name}: connecting";
         ClientSize = new Size(1280, 720);
         DoubleBuffered = true;
@@ -81,6 +84,10 @@ sealed class DesktopForm : Form
     {
         Interlocked.Add(ref _received, bytes);
         Interlocked.Increment(ref _updates);
+        Copied? copied = null;
+        lock (_scene) if (_scene.Copies != _copies) (_copies, copied) = (_scene.Copies, _scene.Copied);
+        if (copied is { } c && !_viewOnly)
+            try { BeginInvoke(() => _copying.Take(c)); } catch (InvalidOperationException) { /* closing */ }
         Changed();
     }
 
@@ -158,7 +165,7 @@ sealed class DesktopForm : Form
         if (controllable && !_viewOnly && !_control)
         {
             _control = true;
-            if (ActiveForm == this) SendLocks();
+            if (_inFront) Arrive();
         }
         Cursor = !_control ? Cursors.Default : pointer switch
         {
@@ -168,7 +175,7 @@ sealed class DesktopForm : Form
             PointerShape.No => Cursors.No, PointerShape.Hand => Cursors.Hand, PointerShape.Busy => Cursors.AppStarting,
             PointerShape.Help => Cursors.Help, _ => Cursors.Default,
         };
-        Text = $"{_name}{(_control ? "" : " (view-only)")}: {_updates:n0} updates, {_received / 1048576.0:n1} MB received";
+        Text = $"{_name}{(_control ? "" : " (view-only)")}: {_updates:n0} updates, {_received / 1048576.0:n1} MB received{(_copying.Note.Length > 0 ? $" - {_copying.Note}" : "")}";
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -192,12 +199,13 @@ sealed class DesktopForm : Form
     {
         int button = e.Button switch { MouseButtons.Left => 0, MouseButtons.Right => 1, MouseButtons.Middle => 2, MouseButtons.XButton1 => 3, MouseButtons.XButton2 => 4, _ => -1 };
         if (!_control || button < 0) return;
+        if (down) _copying.Offer();
         SendMouse(e);
         _input.Add(new(InputKind.Button, button, Flag: down));
     }
 
     // Passing over the window on the way to something else shouldn't move anything there.
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (_control && ActiveForm == this) SendMouse(e); }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (_control && _inFront) SendMouse(e); }
     protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); SendButton(e, true); }
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); SendButton(e, false); }
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -208,11 +216,21 @@ sealed class DesktopForm : Form
         _input.Add(new(InputKind.Wheel, e.Delta));
     }
 
-    protected override void OnActivated(EventArgs e) { base.OnActivated(e); if (_control) SendLocks(); }
-    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (_control) _input.Add(new(InputKind.ReleaseAll)); }
+    protected override void OnActivated(EventArgs e) { base.OnActivated(e); _inFront = true; if (_control) Arrive(); }
+    protected override void OnDeactivate(EventArgs e) 
+    {
+        base.OnDeactivate(e);
+        _inFront = false;
+        if (!_control) return;
+        _copying.Leave();
+        _input.Add(new(InputKind.ReleaseAll));
+    }
 
-    void SendLocks() => _input.Add(new(InputKind.Locks,
-        (IsKeyLocked(Keys.CapsLock) ? 1 : 0) | (IsKeyLocked(Keys.NumLock) ? 2 : 0) | (IsKeyLocked(Keys.Scroll) ? 4 : 0)));
+    void Arrive()
+    {
+        _input.Add(new(InputKind.Locks, (IsKeyLocked(Keys.CapsLock) ? 1 : 0) | (IsKeyLocked(Keys.NumLock) ? 2 : 0) | (IsKeyLocked(Keys.Scroll) ? 4 : 0)));
+        _copying.Arrive();
+    }
 
     // Tab, the arrows, Alt+F4 and the rest mean something over there, so they mean nothing to this window.
     public override bool PreProcessMessage(ref Message msg) => !_control && base.PreProcessMessage(ref msg);
@@ -249,6 +267,7 @@ sealed class DesktopForm : Form
             Alt => extended ? 0xA5 : 0xA4,
             _ => key,
         };
+        if (down) _copying.Offer();
         _input.Add(new(InputKind.Key, key, scan, down, extended));
         return true;
     }

@@ -18,7 +18,7 @@ public static class Wire
     public const int MaxUnanswered = 2;
     /// <summary>A window property the viewer sets on itself. The host skips such windows, or a viewer on the same computer would show itself for ever.</summary>
     public const string ViewerMark = "cra-viewer";
-    internal static ReadOnlySpan<byte> Magic => "CRA\x02"u8;
+    internal static ReadOnlySpan<byte> Magic => "CRA\x03"u8;
 
     public static async Task SendAsync(Stream stream, ReadOnlyMemory<byte> message, CancellationToken stop, Pace? pace = null)
     {
@@ -64,9 +64,10 @@ public sealed class Pace(int bytesPerSecond)
 
 /// <summary>
 /// Serves one viewer at a time. A new one takes over from the last, which may be a connection that died without
-/// saying so. <paramref name="start"/> makes a fresh source of updates for each viewer.
+/// saying so. <paramref name="start"/> makes a fresh source of updates for each viewer, and what acts on its mouse, keyboard
+/// and clipboard. Without the latter they are ignored.
 /// </summary>
-public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick, IDisposable Owner)> start)
+public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick, Action<InputEvent>? Act, IDisposable Owner)> start)
 {
     sealed record Visit(CancellationTokenSource Stop, TaskCompletionSource Ended);
 
@@ -78,8 +79,6 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
     public int Limit { get; init; }
     /// <summary>If set, <see cref="RunAsync"/> ends after this long without a viewer.</summary>
     public TimeSpan? LeaveAfter { get; init; }
-    /// <summary>Makes what acts on a viewer's mouse and keyboard, for each viewer. Without it they are ignored.</summary>
-    public Func<Action<InputEvent>>? Control { get; init; }
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
     public event Action<string>? Log;
 
@@ -167,9 +166,9 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
         var pace = Limit > 0 ? new Pace(Limit) : null;
         using var done = CancellationTokenSource.CreateLinkedTokenSource(stop);
         using var credit = new SemaphoreSlim(Wire.MaxUnanswered, Wire.MaxUnanswered);
-        using var gate = Control is null ? null : new InputGate(Control());       // lets go of everything once the answers have ended
+        var (tick, act, owner) = start();
+        var gate = act is null ? null : new InputGate(act);
         Task answers = ReadAnswersAsync(stream, credit, gate, done);
-        var (tick, owner) = start();
         try
         {
             using var clock = new PeriodicTimer(TimeSpan.FromMilliseconds(33));
@@ -187,9 +186,10 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
         }
         finally
         {
-            owner.Dispose();
             done.Cancel();
             try { await answers; } catch { /* reported above, or a result of stopping */ }
+            gate?.Dispose();        // lets go of whatever is still held
+            owner.Dispose();
         }
     }
 
@@ -199,7 +199,7 @@ public sealed class HostServer(int port, byte[] token, Func<(Func<byte[]?> Tick,
         {
             while (true)
             {
-                byte[] message = await Wire.ReceiveAsync(stream, InputEvent.MaxMessage, done.Token);
+                byte[] message = await Wire.ReceiveAsync(stream, 1 + Copied.MaxBytes, done.Token);
                 if (message.Length > 0)
                 {
                     if (gate is not null) foreach (var e in InputEvent.Unpack(message)) gate.Apply(e);

@@ -8,7 +8,7 @@ public class InputTests
     static readonly InputEvent[] Everything =
     [
         new(Move, -1920, 1079), new(Button, 0, Flag: true), new(Button, 0), new(Button, 4, Flag: true), new(Wheel, -120), new(Wheel, 240, Flag: true),
-        new(Key, 0x41, 0x1E, true), new(Key, 0x25, 0x4B, true, true), new(Key, 0x25, 0x4B, false, true), new(Text, 0xD83D), new(Locks, 5), new(ReleaseAll),
+        new(Key, 0x41, 0x1E, true), new(Key, 0x25, 0x4B, true, true), new(Key, 0x25, 0x4B, false, true), new(InputKind.Text, 0xD83D), new(Locks, 5), new(ReleaseAll),
     ];
 
     [Fact]
@@ -82,7 +82,7 @@ public class InputTests
         var gate = new InputGate(done.Add);
         gate.Apply(new(Key, 0xA4, 0x38, true));                 // Alt+Tab: Windows keeps the Tab, and this window goes inactive
         gate.Apply(new(ReleaseAll));
-        Assert.Equal([new(Key, 0xA4, 0x38, true), new(Key, 0xE8, 0, true), new(Key, 0xE8), new(Key, 0xA4, 0x38)], done);
+        Assert.Equal([new(Key, 0xA4, 0x38, true), new(Key, 0xE8, 0, true), new(Key, 0xE8), new(Key, 0xA4, 0x38), new(ReleaseAll)], done);
     }
 
     [Fact]
@@ -159,8 +159,7 @@ public class InputTests
         List<InputEvent> done = [];
         byte[] token = new byte[Wire.TokenBytes];
         int ticks = 0;
-        var server = new HostServer(0, token, () => (() => { ticks++; return ticks % 3 == 0 ? Packed.Pack([0, 0, 0]) : null; }, new Nothing()))
-            { Control = allowed ? () => e => { lock (done) done.Add(e); } : null };
+        var server = new HostServer(0, token, () => (() => { ticks++; return ticks % 3 == 0 ? Packed.Pack([0, 0, 0]) : null; }, allowed ? e => { lock (done) done.Add(e); } : null, new Nothing()));
         server.Listen();
         using var stop = new CancellationTokenSource(20_000);
         using var leave = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);

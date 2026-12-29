@@ -256,7 +256,7 @@ public class WireTests
     {
         byte[] token = new byte[Wire.TokenBytes];
         new Random(1).NextBytes(token);
-        var server = new HostServer(0, token, () => (tick, new Nothing()));
+        var server = new HostServer(0, token, () => (tick, null, new Nothing()));
         server.Listen();
         return (server, token);
     }
@@ -320,7 +320,7 @@ public class WireTests
     {
         int started = 0, ended = 0;
         byte[] token = new byte[Wire.TokenBytes];
-        var server = new HostServer(0, token, () => { started++; return (() => Packed.Pack([0, 0, 0]), new Ending(() => ended++)); });
+        var server = new HostServer(0, token, () => { started++; return (() => Packed.Pack([0, 0, 0]), null, new Ending(() => ended++)); });
         server.Listen();
         using var stop = new CancellationTokenSource(20_000);
         Task running = server.RunAsync(stop.Token);
@@ -328,7 +328,7 @@ public class WireTests
         {
             var client = new System.Net.Sockets.TcpClient();
             await client.ConnectAsync(System.Net.IPAddress.Loopback, server.Port);
-            await Wire.SendAsync(client.GetStream(), (byte[])[.. "CRA\x02"u8, .. token], stop.Token);
+            await Wire.SendAsync(client.GetStream(), (byte[])[.. "CRA\x03"u8, .. token], stop.Token);
             await Wire.ReceiveAsync(client.GetStream(), 100, stop.Token);
             return client;
         }
@@ -360,7 +360,7 @@ public class WireTests
             {
                 starts++;
                 var encoder = new SceneEncoder();
-                var server = new HostServer(0, token, () => (() => encoder.Encode([w.Info], new Dictionary<uint, Picture> { [1] = new(w.Picture.Pixels, 300, 200) }), new Nothing()))
+                var server = new HostServer(0, token, () => (() => encoder.Encode([w.Info], new Dictionary<uint, Picture> { [1] = new(w.Picture.Pixels, 300, 200) }), null, new Nothing()))
                     { LeaveAfter = TimeSpan.FromMilliseconds(700) };
                 server.Listen();
                 host = server.RunAsync(stop.Token);
@@ -373,7 +373,7 @@ public class WireTests
             using var farOut = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.Out, down.ClientSafePipeHandle);
             Task relay = Task.Run(() => HostRelay.RunAsync(key, Start, farIn, farOut, stop.Token));
 
-            await Wire.SendAsync(up, (byte[])[.. "CRA\x02"u8, .. new byte[Wire.TokenBytes]], stop.Token);
+            await Wire.SendAsync(up, (byte[])[.. "CRA\x03"u8, .. new byte[Wire.TokenBytes]], stop.Token);
             var scene = new Scene();
             scene.Apply(await Wire.ReceiveAsync(down, 1 << 24, stop.Token));
             Assert.True(scene.PictureOf(1)!.Pixels.AsSpan().SequenceEqual(w.Picture.Pixels));
@@ -407,9 +407,9 @@ public class WireTests
     {
         string nowhere = Path.Combine(Path.GetTempPath(), "cra-test-" + Guid.NewGuid());
         Stream Hello(string magic) { var s = new MemoryStream([20, 0, 0, 0, .. System.Text.Encoding.Latin1.GetBytes(magic), .. new byte[16]]); return s; }
-        var never = await Assert.ThrowsAsync<IOException>(() => HostRelay.RunAsync(nowhere, () => { }, Hello("CRA\x02"), new MemoryStream(), default, 300));
+        var never = await Assert.ThrowsAsync<IOException>(() => HostRelay.RunAsync(nowhere, () => { }, Hello("CRA\x03"), new MemoryStream(), default, 300));
         Assert.Contains("logged on", never.Message);
-        await Assert.ThrowsAsync<ProtocolException>(() => HostRelay.RunAsync(nowhere, () => { }, Hello("CRA\x7F"), new MemoryStream(), default, 300));
+        await Assert.ThrowsAsync<ProtocolException>(() => HostRelay.RunAsync(nowhere, () => { }, Hello("CRA\x09"), new MemoryStream(), default, 300));
     }
 
     [Fact]
@@ -421,7 +421,7 @@ public class WireTests
         Task running = server.RunAsync(stop.Token);
         using var client = new System.Net.Sockets.TcpClient();
         await client.ConnectAsync(System.Net.IPAddress.Loopback, server.Port);
-        await Wire.SendAsync(client.GetStream(), (byte[])[.. "CRA\x02"u8, .. token], stop.Token);
+        await Wire.SendAsync(client.GetStream(), (byte[])[.. "CRA\x03"u8, .. token], stop.Token);
         for (int i = 0; i < Wire.MaxUnanswered; i++) await Wire.ReceiveAsync(client.GetStream(), 100, stop.Token);
         await Task.Delay(300);                              // about nine more ticks' worth
         Assert.Equal(Wire.MaxUnanswered, sent);

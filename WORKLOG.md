@@ -241,3 +241,25 @@ Matthew ran `try.ps1` on the laptop and sent a screenshot. The app, its terminal
 - A person using it. Games. Keyboard layouts other than US. More than one monitor.
 
 Matthew then tried it by hand: "That seems to work well". No details yet on games, video or how readable the shrunk 4K picture is.
+
+## 2026-12-30, evening: copy and paste
+
+**Done**
+- Plain text, both ways, up to 1 MB, over the same connection. The protocol is now version 3.
+- Text goes over only when the viewer is used, and comes back only if it was copied while the viewer was in use or within 2 s
+  after. Text marked as private stays where it is, and the viewer's title says so.
+- `tools/ClipboardCheck`, part of `check.ps1`: Windows' real clipboard, in a hidden window station of its own.
+
+**Found, and fixed**
+- The viewer asked Windows once whether it was the active window, and could get that wrong. It now keeps track itself.
+
+**Checked**
+- 121 unit tests, 6 of them new, and `check.ps1`: all passed. Matthew's clipboard on the laptop was never touched.
+- The real viewer in the hidden station with a pretend host: sent before the key that pastes it, a copy from there arrives,
+  private and too long are explained, and something newer copied here wins.
+- The published host on the desktop, over real SSH, with the clipboard of an SSH login: text with accents, emoji and two lines,
+  back again in 0.2 s, and 1 MB in 0.3 s.
+
+**Not checked**
+- Ctrl+C and Ctrl+V in a real program in Matthew's session there. That clipboard held something that couldn't be put back after
+  a test, so the test called itself off.

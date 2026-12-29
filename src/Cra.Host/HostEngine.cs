@@ -89,8 +89,8 @@ public static unsafe class WindowList
 }
 
 /// <summary>Watches the windows and turns what changed into updates. One per connected viewer.</summary>
-/// <param name="controllable">What to tell the viewer about using the mouse and keyboard. Acting on them is <see cref="HostServer.Control"/>.</param>
-public sealed class HostEngine(int? onlyProcess = null, bool controllable = false) : IDisposable
+/// <param name="controllable">Whether the viewer may use the mouse, the keyboard and the clipboard.</param>
+public sealed class HostEngine : IDisposable
 {
     /// <summary>New pictures per update. Connecting sends the top windows first and the buried ones after.</summary>
     const long PixelBudget = 8 << 20;
@@ -116,16 +116,30 @@ public sealed class HostEngine(int? onlyProcess = null, bool controllable = fals
 
     readonly D3D _d3d = new();
     readonly HelperWindows _helpers = new();
-    readonly SceneEncoder _encoder = new() { Controllable = controllable };
+    readonly SceneEncoder _encoder;
+    readonly HostCopying? _copying;
+    readonly int? _onlyProcess;
     readonly Dictionary<nint, Tracked> _tracked = [];
     uint _nextId = 1;
+
+    public HostEngine(int? onlyProcess = null, bool controllable = false)
+    {
+        _onlyProcess = onlyProcess;
+        _encoder = new() { Controllable = controllable };
+        if (!controllable) return;
+        var copying = _copying = new(new WindowsClipboard(_helpers.With), () => Environment.TickCount64);
+        Act = e => { copying.Act(e); MouseAndKeyboard.Act(e); };
+    }
+
+    /// <summary>What does the things the viewer did, or null if it may only look.</summary>
+    public Action<InputEvent>? Act { get; }
 
     public int Watching => _tracked.Count;
 
     /// <summary>One look at the desktop. Returns the update to send, or null if nothing changed.</summary>
     public byte[]? Tick()
     {
-        var live = WindowList.Read(onlyProcess);
+        var live = WindowList.Read(_onlyProcess);
         var present = live.Select(w => w.Handle).ToHashSet();
         foreach (nint gone in _tracked.Where(t => !present.Contains(t.Key) || t.Value.Capture is { Closed: true }).Select(t => t.Key).ToArray())
         {
@@ -169,7 +183,7 @@ public sealed class HostEngine(int? onlyProcess = null, bool controllable = fals
             pixels += size;
             t.Fresh = false;
         }
-        return _encoder.Encode(infos, pictures, WindowList.Desktop(), Pointer.Now());
+        return _encoder.Encode(infos, pictures, WindowList.Desktop(), Pointer.Now(), _copying?.Poll());
     }
 
     void Look(Tracked t, LiveWindow w)
