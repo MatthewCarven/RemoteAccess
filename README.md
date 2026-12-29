@@ -86,7 +86,7 @@ many password managers do, isn't passed on. The viewer's title says so when some
 
 Someone has to be logged on there. The host starts when you connect, shows a minimised window called "cra: a viewer can
 see and use this desktop" for as long as you're there, and ends 15 seconds after you leave. Closing that window stops it.
-To never allow the mouse and keyboard, (or the clipboard), add `--view-only` after `--behind-ssh` in the task below.
+To never allow the mouse, keyboard or clipboard, add `--view-only` after `--behind-ssh` in the task below.
 It sends at most 6 MB a second, so that it doesn't crowd out the rest of the network (`--limit` changes that).
 
 That computer needs the same SSH server, and `cra-host.exe` in the `cra` folder in your home folder. Publish it with the
