@@ -18,6 +18,9 @@ int failures = 0;
 using var target = new TestWindow("cra live target", animate: true);
 using var still = new TestWindow("cra live still", animate: false);
 using var menu = new TestWindow("cra live menu", animate: true, menuLike: true);
+using var glass = new TestWindow("cra live glass", animate: false, menuLike: true, glass: true);
+const uint HalfBlue = 0x80000080;
+glass.FillGlass(100, 80, HalfBlue);
 target.ShowAtBottom(spot.X, spot.Y, W, H);
 still.ShowAtBottom(spot.X + W + 20, spot.Y, W, H);
 menu.ShowAtBottom(spot.X + 40, spot.Y + 40, 200, 150);
@@ -40,6 +43,14 @@ await using (var link = new Link())
     link.Read(s => Check("and the right size", Picture(s, menu) is { Width: 200, Height: 150 }));
     menu.Dispose();
     Check("it closes", await link.Until(s => Find(s, menu) is null));
+
+    // Only now: while another window is being mirrored too, this went right even when it was broken.
+    glass.ShowAtBottom(spot.X + 60, spot.Y + 60, 100, 80);
+    await link.Until(s => Picture(s, glass) is { });
+    await Task.Delay(500);                                  // the first picture can be right and a later one wrong
+    link.Read(s => Check($"a see-through one arrives just as see-through, with nothing of ours behind it ({Middle(Picture(s, glass)):X8})",
+        Middle(Picture(s, glass)) == HalfBlue));
+    glass.Dispose();
 
     // This window repaints once per resize and then goes quiet, so a frame lost on the way would never be made up.
     foreach (var (name, w, h) in new[] { ("shrunk", W - 60, H - 50), ("grown", W + 30, H + 30), ("grown again", W + 40, H + 40) })
@@ -94,6 +105,8 @@ void Check(string what, bool ok)
 
 static WindowInfo? Find(Scene s, TestWindow w) => s.Windows.FirstOrDefault(i => i.Title == w.Title);
 static Surface? Picture(Scene s, TestWindow w) => Find(s, w) is { } i ? s.PictureOf(i.Id) : null;
+
+static uint Middle(Surface? p) => p is null ? 0 : BitConverter.ToUInt32(p.Pixels, p.Height / 2 * p.Stride + p.Width / 2 * 4);
 
 static int Counter(Surface? p)
 {

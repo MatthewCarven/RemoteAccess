@@ -16,7 +16,8 @@ sealed unsafe class TestWindow : IDisposable
     public int Painted => Volatile.Read(ref _painted) & 0xFFFF;
 
     /// <param name="menuLike">Gives it the styles menus and tooltips have, which Windows refuses to capture directly.</param>
-    public TestWindow(string title, bool animate, bool menuLike = false)
+    /// <param name="glass">Its pixels carry their own transparency. It has no picture until FillGlass gives it one.</param>
+    public TestWindow(string title, bool animate, bool menuLike = false, bool glass = false)
     {
         _animate = animate;
         Title = title;
@@ -29,7 +30,7 @@ sealed unsafe class TestWindow : IDisposable
                 var wc = new Native.WndClass { Proc = Marshal.GetFunctionPointerForDelegate(Proc), Name = (nint)name };
                 Native.RegisterClassW(in wc);
                 // An ordinary top-level window, created hidden. ShowAtBottom reveals it behind everything else.
-                Handle = Native.CreateWindowExW(menuLike ? 0x08000080u : 0, cls, title, menuLike ? 0x80000000 : 0x00CF0000, 0, 0, 100, 100, 0, 0, 0, 0);
+                Handle = Native.CreateWindowExW((menuLike ? 0x08000080u : 0) | (glass ? 0x00080000u : 0), cls, title, menuLike ? 0x80000000 : 0x00CF0000, 0, 0, 100, 100, 0, 0, 0, 0);
             }
             lock (All) All[Handle] = this;
             if (_animate) Native.SetTimer(Handle, 1, 15, 0);
@@ -80,6 +81,19 @@ sealed unsafe class TestWindow : IDisposable
         Native.DeleteObject(brush);
     }
 
+    /// <summary>Fills a glass window with one premultiplied colour, 0xAARRGGBB.</summary>
+    public void FillGlass(int w, int h, uint colour)
+    {
+        nint dc = Native.CreateCompatibleDC(0);
+        var bi = new Native.BitmapInfo { Size = 40, Width = w, Height = -h, Planes = 1, Bits = 32 };
+        nint bmp = Native.CreateDIBSection(dc, in bi, 0, out nint bits, 0, 0), old = Native.SelectObject(dc, bmp);
+        new Span<uint>((void*)bits, w * h).Fill(colour);
+        const uint PerPixel = 1 << 24 | 255 << 16;                              // AC_SRC_ALPHA, at full strength
+        bool ok = Native.UpdateLayeredWindow(Handle, 0, 0, new Native.Point { X = w, Y = h }, dc, default, 0, PerPixel, 2);
+        Native.SelectObject(dc, old); Native.DeleteObject(bmp); Native.DeleteDC(dc);
+        if (!ok) throw new InvalidOperationException("The glass window could not be filled.");
+    }
+
     const uint NoActivate = 0x10, ShowWindow = 0x40, NoSize = 0x1, NoZOrder = 0x4;
     public void ShowAtBottom(int x, int y, int w, int h) => Native.SetWindowPos(Handle, 1, x, y, w, h, NoActivate | ShowWindow);
     public void Resize(int w, int h) => Native.SetWindowPos(Handle, 0, 0, 0, w, h, NoActivate | NoZOrder | 0x2);
@@ -107,7 +121,10 @@ static unsafe class Native
         {
             if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
             if (DwmGetWindowAttribute(hwnd, 14, out int cloaked, 4) >= 0 && cloaked != 0) return true;
-            if ((GetWindowLongW(hwnd, -20) & (0x00080000 | 0x20)) != 0) return true;      // layered or click-through
+            int ex = GetWindowLongW(hwnd, -20);
+            if ((ex & 0x20) != 0) return true;                                            // click-through
+            // Layered windows may be see-through, but some, like the Claude app, are layered and wholly solid.
+            if ((ex & 0x00080000) != 0 && !(GetLayeredWindowAttributes(hwnd, out uint _, out byte opacity, out uint uses) && uses == 2 && opacity == 255)) return true;
             if (hwnd == GetShellWindow() || !GetWindowRect(hwnd, out var r)) return true;
             int x = r.Left + (r.Right - r.Left - w) / 2, y = r.Top + (r.Bottom - r.Top - h) / 2;
             if (r.Right - r.Left < w + 40 || r.Bottom - r.Top < h + 40) return true;
@@ -155,6 +172,8 @@ static unsafe class Native
     [DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);
     [DllImport("user32.dll")] public static extern ushort RegisterClassW(in WndClass wc);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern nint CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint inst, nint param);
+    [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(nint hwnd, nint screen, nint at, in Point size, nint dc, in Point from, uint key, in uint blend, uint flags);
+    [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(nint hwnd, out uint key, out byte opacity, out uint uses);
     [DllImport("user32.dll")] public static extern bool DestroyWindow(nint hwnd);
     [DllImport("user32.dll")] public static extern void PostQuitMessage(int code);
     [DllImport("user32.dll")] public static extern nint DefWindowProcW(nint hwnd, uint msg, nint w, nint l);

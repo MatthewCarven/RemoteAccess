@@ -89,7 +89,10 @@ knows exactly which frame it got.
 - **Direct capture** is `Windows.Graphics.Capture`, and is the normal route. It refuses a window that isn't shown yet,
   and any window with the tool or no-activate style. Microsoft's pages don't mention this.
 - **The mirror** (`WindowMirror.cs`) is the taskbar's own method. Windows draws the window as a thumbnail inside a
-  helper window of ours, and we capture the helper. The helper is cloaked, so it never appears.
+  helper window of ours, and we capture the helper. The helper is cloaked, so it never appears. It has no surface of its
+  own, or its background would fill in whatever is see-through in the taskbar or a menu.
+- **Maximised windows** can be listed as hanging over the screen's edges: the Claude app says it starts at (-1, -8). Their
+  picture holds only the part inside the work area, so that is where it is placed.
 - A minimised window can't be shown live by either route. Windows itself has only the last picture.
 - "Tell me which part changed" arrives in Windows build 26100. Here we compare pictures ourselves.
 

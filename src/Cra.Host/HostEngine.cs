@@ -31,13 +31,17 @@ public static unsafe class WindowList
             }
             // The visible frame, which is also what capture returns. GetWindowRect adds invisible resize borders.
             else if (DwmGetWindowAttribute(hwnd, 9, out r, sizeof(RawRect)) < 0 && !GetWindowRect(hwnd, out r)) return true;
-            var bounds = new Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+            var bounds = r.ToRect();
             if (bounds.IsEmpty) return true;
+            bool maximised = !minimised && IsZoomed(hwnd);
+            var screen = new MonitorInfo { Size = sizeof(MonitorInfo) };
+            if (maximised && GetMonitorInfoW(MonitorFromWindow(hwnd, 2), ref screen))
+                bounds = bounds.WhenMaximised(screen.Monitor.ToRect(), screen.Work.ToRect());
 
             var text = stackalloc char[512];
             int length = InternalGetWindowText(hwnd, text, 512);                // never sends a message, so a hung app can't block us
             found.Add(new(hwnd, GetWindow(hwnd, 4), new string(text, 0, length), bounds,
-                minimised ? WindowState.Minimised : IsZoomed(hwnd) ? WindowState.Maximised : WindowState.Normal, hwnd == active));
+                minimised ? WindowState.Minimised : maximised ? WindowState.Maximised : WindowState.Normal, hwnd == active));
             return true;
         }, 0);
         return found;
@@ -47,7 +51,12 @@ public static unsafe class WindowList
     public static Rect Desktop() => new(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
 
     delegate bool EnumProc(nint hwnd, nint l);
-    struct RawRect { public int Left, Top, Right, Bottom; }
+    struct RawRect
+    {
+        public int Left, Top, Right, Bottom;
+        public readonly Rect ToRect() => new(Left, Top, Right - Left, Bottom - Top);
+    }
+    struct MonitorInfo { public int Size; public RawRect Monitor, Work; public uint Flags; }
     struct Placement { public int Length, Flags, Show, MinX, MinY, MaxX, MaxY; public RawRect Normal; }
 
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, nint l);
@@ -55,6 +64,8 @@ public static unsafe class WindowList
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint GetPropW(nint hwnd, string name);
     [DllImport("user32.dll")] static extern bool IsZoomed(nint hwnd);
+    [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint hwnd, uint otherwise);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern nint GetShellWindow();
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int which);

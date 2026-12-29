@@ -168,3 +168,26 @@ the last thing about two sizes that had only been seen in a test.
 
 **Not checked**
 - A real logon firing the trigger. That needs Matthew to log off and on there.
+
+## 2026-12-30: the windows half on a real desktop
+
+Matthew ran `try.ps1` on the laptop and sent a screenshot. The app, its terminal pane and the taskbar were all there and sharp.
+
+**Found in it, and fixed**
+- The taskbar was pale, with white text on it. Matthew's taskbar add-on (StartIsBack or a relative, going by its window's name)
+  makes it see-through, and the mirror's helper window filled that in with its own grey (240,240,240). The helper now has no
+  surface of its own.
+- A black strip above the taskbar. The maximised Claude app is listed at (-1, -8), but its picture belongs at (0, 0), so all of it
+  was drawn 8 pixels too high. A maximised window is now placed by the work area.
+- `LiveCheck` refused to run with the Claude app in front, because that window is "layered". It is solid, so it counts as cover now.
+
+**Checked**
+- The taskbar as the viewer draws it, beside the real screen: the same, apart from the wallpaper's tint, which isn't sent.
+- New live check with a see-through window: fails with the old helper (FF7878F8), passes with the new one (80000080). It only fails
+  while nothing else is being mirrored, so it runs after the menu check.
+- New unit test for placing maximised windows.
+- 19 windows open, most of them minimised: 895 kB to connect. Then, with the Claude app in front, about 50 kB a second and 6% of
+  one core, for capturing and for decoding together.
+
+**Not checked**
+- Coloured borders, menus, Chrome and video, and how the CPU copes when a lot is moving.

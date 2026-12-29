@@ -186,6 +186,19 @@ public class CoreTests
     }
 
     [Fact]
+    public void A_maximised_window_sits_where_its_picture_belongs()
+    {
+        Rect monitor = new(0, 0, 1920, 1080), work = new(0, 0, 1920, 1040);
+        Assert.Equal(work, new Rect(-1, -8, 1922, 1049).WhenMaximised(monitor, work));      // as the Claude app is listed
+        Assert.Equal(work, work.WhenMaximised(monitor, work));
+        Assert.Equal(monitor, monitor.WhenMaximised(monitor, work));                        // full screen, over the taskbar
+        Assert.Equal(new(0, 40, 1920, 1040), new Rect(-1, 32, 1922, 1049).WhenMaximised(monitor, new(0, 40, 1920, 1040)));   // taskbar on top
+        Rect left = new(-1280, 100, 1280, 1024);                                            // a second monitor, left of the first
+        Assert.Equal(left, new Rect(-1288, 92, 1296, 1040).WhenMaximised(left, left));
+        Assert.Equal(work, work.WhenMaximised(left, left));                                 // on neither: leave it alone
+    }
+
+    [Fact]
     public void Damaged_updates_are_refused_and_never_crash()
     {
         var random = new Random(1);

@@ -6,7 +6,8 @@
 - [ ] Delete the empty `ClaudeVNC` folder next door. Something still had it open on 2026-12-20, probably this Claude session.
 - [x] Try the shared console by hand (done 2026-12-20, in Windows Terminal Preview): typing, Ctrl+\, Ctrl+], and Claude typing.
 - [ ] Drag a watch tab wider while something is in it. Not mentioned in the hand test.
-- [ ] **Try the windows half by hand** (`.\try.ps1`). Nobody has seen it run on a real desktop. Look for:
+- [x] First try of the windows half on a real desktop (2026-12-30). It works. The taskbar was pale and maximised windows sat
+  8 pixels too high; both fixed. Still to look for:
   - coloured borders around windows on the real screen (Windows said it turned them off; unseen so far)
   - menus and tooltips appearing in the viewer
   - Chrome, video and anything drawn by the graphics card
@@ -43,6 +44,8 @@
 
 ## Smaller: windows
 
+- [ ] The wallpaper and desktop icons. The viewer shows plain dark grey there.
+- [ ] A window faded as a whole (one opacity for all of it) arrives solid. Windows leaves that fading out of its picture.
 - [ ] Cursor position and shape. The mouse pointer isn't sent at all yet.
 - [ ] Windows on other virtual desktops. Capture works on a window cloaked by its own program; one cloaked by Windows is untested.
 - [ ] A cache of tiles seen before (switching browser tabs, blinking carets). Sideways scrolling.

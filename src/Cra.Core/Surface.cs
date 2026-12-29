@@ -11,6 +11,16 @@ public readonly record struct Rect(int X, int Y, int Width, int Height)
         int x = Math.Max(X, o.X), y = Math.Max(Y, o.Y);
         return new(x, y, Math.Max(0, Math.Min(Right, o.Right) - x), Math.Max(0, Math.Min(Bottom, o.Bottom) - y));
     }
+
+    /// <summary>
+    /// The part of a maximised window that is on show, which is also all that its picture holds. Programs that draw
+    /// their own title bar are often listed as hanging a few pixels over every edge.
+    /// </summary>
+    public Rect WhenMaximised(Rect monitor, Rect workArea)
+    {
+        var shown = Intersect(Intersect(monitor) == monitor ? monitor : workArea);      // full screen covers the taskbar too
+        return shown.IsEmpty ? this : shown;
+    }
 }
 
 /// <summary>A picture held by both ends: tightly packed premultiplied BGRA, starting out fully transparent.</summary>

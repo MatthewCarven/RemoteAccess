@@ -104,13 +104,16 @@ public sealed class HelperWindows : IDisposable
         ready.Wait();
     }
 
-    /// <summary>A new cloaked, not yet shown window. It has no tool or no-activate style, since capture refuses those.</summary>
+    /// <summary>
+    /// A new cloaked, not yet shown window. It has no tool or no-activate style, since capture refuses those, and no
+    /// surface of its own: that would be opaque, and its grey would show through a see-through taskbar or menu.
+    /// </summary>
     internal nint Create()
     {
         var made = new TaskCompletionSource<nint>();
         Run(() =>
         {
-            nint hwnd = CreateWindowExW(0, "Static", "", Popup, 0, 0, 1, 1, _owner, 0, 0, 0);
+            nint hwnd = CreateWindowExW(NoSurface, "Static", "", Popup, 0, 0, 1, 1, _owner, 0, 0, 0);
             int on = 1;
             if (hwnd != 0 && DwmSetWindowAttribute(hwnd, 13 /* DWMWA_CLOAK */, in on, 4) < 0)
             {
@@ -137,7 +140,7 @@ public sealed class HelperWindows : IDisposable
         _thread.Join(2000);
     }
 
-    const uint Popup = 0x80000000;
+    const uint Popup = 0x80000000, NoSurface = 0x00200000 /* WS_EX_NOREDIRECTIONBITMAP */;
     struct Msg { public nint Hwnd; public uint Message; public nint W, L; public uint Time; public int X, Y; public uint Private; }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]

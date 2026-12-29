@@ -60,9 +60,12 @@ and `cra serve` already running. It has no need of .NET: publish one self-contai
 
 SSH ends whatever was started in its session, so the server is started by a scheduled task that runs in the logged-on
 user's session, showing the same minimised window as here. On the desktop it's called "cra shared consoles", and runs at
-each logon. Logging off ends the server and its consoles. If the window was closed, `Start-ScheduledTask "cra shared
-consoles"` there starts it again. Its SSH must run commands through cmd (the
-default), not PowerShell, which can mangle the stream.
+each logon. Logging off ends the server and its consoles. If the window was closed, this starts it again, typed **on the
+desktop** (here it says "The system cannot find the file specified"):
+
+    Start-ScheduledTask "cra shared consoles"
+
+Its SSH must run commands through cmd (the default), not PowerShell, which can mangle the stream.
 
 ## Windows
 
