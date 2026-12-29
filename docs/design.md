@@ -174,6 +174,11 @@ Between computers, SSH does the login and the encryption:
 - The view moves only while the mouse is within 64 pixels of an edge, at up to 3,000 pixels a second, growing with the square of how
   close it is. Moving with every step of the mouse would show it all sooner, but each step would then skip pixels over there.
 - When the view moves under a mouse that stands still, the viewer sends the mouse's new place. A drag can go on outside the window.
+- **Full screen** passes on the keys that Windows would act on itself. That takes a low-level keyboard hook, which sees every key of this
+  computer, so it is only in place while the viewer fills the screen, is the active window and may control the far side. It
+  takes the Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc, and lets everything else through to the window as usual.
+- Keys that the hook takes would overtake those still waiting for the window: a quick Win+E would arrive as Win, then E. So the viewer
+  handles the waiting ones first.
 - **Copy and paste** is plain text, up to 1 MB. The viewer offers what is on its clipboard when it becomes active and before
   each click and key, so the text always gets there ahead of the Ctrl+V. The host sends what was copied while the viewer
   was in use, or within 2 s after, and nothing older. What came from the other side is never sent back.

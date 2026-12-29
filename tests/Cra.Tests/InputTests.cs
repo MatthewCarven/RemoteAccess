@@ -86,6 +86,37 @@ public class InputTests
     }
 
     [Fact]
+    public void Only_keys_this_computer_would_act_on_are_taken_from_it()
+    {
+        const int Tab = 9, Escape = 0x1B, Win = 0x5B, E = 0x45;
+        List<InputEvent> sent = [];
+        var keys = new SystemKeys(sent.Add);
+        bool Down(int key, bool alt = false, bool ctrl = false) => keys.Take(key, 1, true, key == Win, alt, ctrl);
+        bool Up(int key, bool alt = false, bool ctrl = false) => keys.Take(key, 1, false, key == Win, alt, ctrl);
+
+        Assert.False(Down(E) || Up(E) || Down(Tab) || Up(Tab) || Down(Escape) || Up(Escape) || Down(Tab, ctrl: true) || Up(Tab, ctrl: true));
+        Assert.Empty(sent);
+
+        Assert.True(Down(Win));
+        Assert.False(Down(E) || Up(E));                         // the far side has the Windows key down, so this is Win+E there
+        Assert.True(Up(Win));
+        Assert.Equal([new(Key, Win, 1, true, true), new(Key, Win, 1, false, true)], sent);
+
+        sent.Clear();
+        Assert.True(Down(Tab, alt: true) && Down(Tab, alt: true));              // it repeats while held
+        Assert.True(Up(Tab));                                                   // Alt came up first
+        Assert.Equal([new(Key, Tab, 1, true), new(Key, Tab, 1, true), new(Key, Tab, 1)], sent);
+        Assert.False(Down(Tab));
+        Assert.True(Down(Escape, alt: true) && Up(Escape, alt: true) && Down(Escape, ctrl: true) && Up(Escape, ctrl: true));
+
+        sent.Clear();
+        Assert.True(Down(Win));
+        keys.Forget();
+        Assert.False(Up(Win));                                  // let go of after leaving: this computer's own business
+        Assert.Single(sent);
+    }
+
+    [Fact]
     public void A_point_in_the_window_is_the_right_pixel_of_the_desktop()
     {
         var half = new Fit(new(0, 0, 3840, 2160), 1920, 1080);

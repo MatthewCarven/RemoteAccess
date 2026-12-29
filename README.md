@@ -84,6 +84,10 @@ you were holding down is let go over there. UAC prompts and the lock screen can'
 "Actual size" in the menu you get by right-clicking the title bar. What you point at stays under the mouse. To see more, move
 the mouse near an edge: the view goes that way, faster the closer you are.
 
+**Full screen.** Ctrl+Alt+Shift+Enter, or the same menu, fills the screen, and the same keys leave it again. While it's on, the
+Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc go to the other computer too. Ctrl+Alt+Del and Windows+L always stay here. Hold Ctrl+Alt if you
+forget the way out.
+
 The wallpaper and desktop icons come after the windows, from the top down. With a detailed 4K wallpaper that takes about 2 s.
 
 **Copy and paste** works both ways, for plain text up to 1 MB. Text you copied here goes over when you use the viewer.

@@ -304,3 +304,21 @@ Matthew then tried it by hand: "That seems to work well". No details yet on game
 
 **Not checked**
 - How it feels by hand on the real desktop.
+
+## 2026-12-30, later still: full screen
+
+Matthew tried the wallpaper version, with a console on the desktop: "this is excellent!"
+
+**Done**
+- Ctrl+Alt+Shift+Enter, or the title bar's menu, fills the screen and leaves it again. It says how to get out for 4 s, and again
+  when Ctrl+Alt are held. Losing the connection leaves it too, so that the title can say why.
+- While it fills the screen, the Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc go to the far side. Only the viewer changed.
+
+**Checked**
+- 130 unit tests, one of them new, 12 new checks in `ViewerCheck`, and `check.ps1`: all passed.
+- The real keyboard hook on the laptop, with an unassigned key: taken in under 2 ms, and Windows never saw it.
+- On the desktop, while nobody used it: the Windows key made another window active in 87 ms, and pressed again it was as before.
+  Alt+Tab showed the switcher. The active window was the same afterwards.
+
+**Not checked**
+- Full screen by hand, two monitors, and Windows+L.

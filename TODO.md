@@ -33,11 +33,12 @@
 2. [x] **Windows from the desktop** (2026-12-30), through a relay over SSH. Its task is "cra shared windows".
    - [x] A 4K desktop shrunk to fit a laptop is hard to read. Actual size, with the view following the mouse (2026-12-30).
    - [ ] Matthew to try it by hand: is the edge wide enough, and the speed right? `Fit.Pull` in `View.cs` has both numbers.
-   - [ ] Follow the typing too, when the caret leaves the part on show. Remember the choice for next time. Full screen.
+   - [ ] Follow the typing too, when the caret leaves the part on show. Remember the choice for next time.
    - [ ] Reconnect by itself after the network drops.
    - [ ] It takes 4 s to connect. Most of that is starting the host.
 3. [x] **Mouse and keyboard** for the windows half (2026-12-30). Windows are raised, moved, resized and closed as usual, with them.
-   - [ ] A way to send the Windows key and Alt+Tab, perhaps when the viewer is full screen.
+   - [x] Full screen, in which the Windows key and Alt+Tab go to the other computer (2026-12-30).
+   - [ ] Matthew to try it by hand. Untested: two monitors, and what Windows+L does while the viewer fills the screen.
    - [x] Copy and paste between the two computers: plain text (2026-12-30).
    - [ ] Matthew to try copy and paste by hand. Ctrl+V there with a real program was not tested, only the parts of it.
    - [ ] Copy pictures and files. Perhaps a way to send private text on purpose, such as a password.

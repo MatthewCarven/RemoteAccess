@@ -85,6 +85,43 @@ static class Program
         Mouse(WmMouseMove, 300, 200);
         Check("the mouse is in the right place again", Until(() => At() == whole.ToDesktop(300, 200)));
 
+        Rectangle windowed = _form.Bounds, screen = System.Windows.Forms.Screen.FromControl(_form).Bounds;
+        Check("the Windows key is this computer's own until the viewer fills the screen", !_form.Hooked);
+        Hold(0x10, 0x11, 0x12);
+        Key(WmKeyDown, 0x001C0001);
+        Hold();
+        Check($"Ctrl+Alt+Shift+Enter fills the screen ({screen.Width}x{screen.Height})", _form.ClientRectangle.Size == screen.Size && _form.Bounds == screen && !_form.Seen.Actual);
+        Check("and now that key belongs to the far side", _form.Hooked);
+        Switch();
+        Check("it says how to get out", !Painted(out _));
+        Until(() => false, 4200);
+        Exact("then that goes away, and all of the screen is exact");
+
+        lock (Arrived) Arrived.Clear();
+        const int Win = 0x5B, Tab = 0x09, E = 0x45, Up = 0x80, Alt = 0x20, Extended = 1;
+        Check("Windows doesn't get to see the Windows key", _form.TakeSystemKey(new(Win, 0x5B, Extended, 0, 0)));
+        PostMessageW(_form.Handle, WmKeyDown, E, 0x00120001);           // still waiting when the Windows key comes up
+        PostMessageW(_form.Handle, WmKeyUp, E, unchecked((int)0xC0120001));
+        _form.TakeSystemKey(new(Win, 0x5B, Extended | Up, 0, 0));
+        Check("a quick Win+E arrives in order", Until(() => Keys() is
+            [{ A: Win, B: 0x5B, Flag: true, Extended: true }, { A: E, B: 0x12, Flag: true }, { A: E, Flag: false }, { A: Win, Flag: false, Extended: true }]));
+        Check("nor Alt+Tab, but it does see Tab", _form.TakeSystemKey(new(Tab, 0x0F, Alt, 0, 0)) && _form.TakeSystemKey(new(Tab, 0x0F, Alt | Up, 0, 0))
+            && !_form.TakeSystemKey(new(Tab, 0x0F, 0, 0, 0)) && Until(() => Keys().Count == 6));
+
+        SendMessageW(_form.Handle, WmActivate, 0, 0);
+        Check("another window in front gets its Windows key back", !_form.Hooked);
+        SendMessageW(_form.Handle, WmActivate, 1, 0);
+        Check("until the viewer is in front again", _form.Hooked);
+        SendMessageW(_form.Handle, WmSysCommand, DesktopForm.FillCommand, 0);
+        Check("leaving gives the old window back", _form.Bounds == windowed && !_form.Hooked && Until(() => _form.Seen.Width == 1600));
+        _form.WindowState = FormWindowState.Maximized;
+        SendMessageW(_form.Handle, WmSysCommand, DesktopForm.FillCommand, 0);
+        bool filled = _form.Bounds == screen;
+        SendMessageW(_form.Handle, WmSysCommand, DesktopForm.FillCommand, 0);
+        bool maximised = _form.WindowState == FormWindowState.Maximized;
+        _form.WindowState = FormWindowState.Normal;
+        Check("a maximised one too, which still knows its own size", filled && maximised && _form.Bounds == windowed);
+
         _form.Close();
         Console.WriteLine(_failures == 0 ? "\nAll checks passed." : $"\n{_failures} FAILED.");
         return _failures == 0 ? 0 : 1;
@@ -134,6 +171,7 @@ static class Program
     static uint Pixel(int x, int y) => (uint)(x >> 4 << 16 | y >> 4 << 8 | (x & 15) << 4 | y & 15);
 
     static (int X, int Y)? At() { lock (Arrived) return Arrived.FindLast(e => e.Kind == InputKind.Move) is { Kind: InputKind.Move } e ? (e.A, e.B) : null; }
+    static List<InputEvent> Keys() { lock (Arrived) return Arrived.FindAll(e => e.Kind == InputKind.Key); }
     static bool Has(InputEvent e) { lock (Arrived) return Arrived.Contains(e); }
 
     static void Switch()
@@ -163,12 +201,20 @@ static class Program
     static void Exact(string what)
     {
         Until(() => false, 100);
+        bool same = Painted(out int wrong);
+        Rect part = _form.Seen.Part;
+        Check($"{what} ({part.Width}x{part.Height} at {part.X},{part.Y}{(wrong > 0 ? $", {wrong} wrong" : "")})", same && _form.Seen.Actual);
+    }
+
+    static bool Painted(out int wrong)
+    {
         using var bitmap = new Bitmap(_form.Width, _form.Height, PixelFormat.Format32bppRgb);
         _form.DrawToBitmap(bitmap, new(0, 0, bitmap.Width, bitmap.Height));
         var inside = _form.PointToScreen(default);
         inside.Offset(-_form.Left, -_form.Top);
         Rect part = _form.Seen.Part, shown = _form.Seen.Shown;
-        int wrong = 0, width = _form.ClientSize.Width, height = _form.ClientSize.Height;
+        wrong = 0;
+        int width = _form.ClientSize.Width, height = _form.ClientSize.Height;
         var bits = bitmap.LockBits(new(inside.X, inside.Y, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
         for (int y = 0; y < height; y++)
         {
@@ -183,7 +229,7 @@ static class Program
             }
         }
         bitmap.UnlockBits(bits);
-        Check($"{what} ({part.Width}x{part.Height} at {part.X},{part.Y}{(wrong > 0 ? $", {wrong} wrong" : "")})", wrong == 0 && _form.Seen.Actual);
+        return wrong == 0;
     }
 
     static bool Until(Func<bool> condition, int ms = 8000)
