@@ -52,7 +52,8 @@
    - [x] The new `cra-host.exe` is on the desktop (2026-12-31), the one from before beside it as `cra-host.old.exe`. It answers over
      SSH in this mode, in one window, and to the viewer from before.
    - [ ] Delete `cra-host.old.exe` there once Matthew is happy with the new one.
-   - [ ] Matthew to try it by hand: taskbar buttons and their previews, menus, dialogs, dragging, Start, a browser, a game or video.
+   - [x] First try by hand, over SSH (2026-12-31): "works well".
+   - [ ] Not known to have been tried one by one: taskbar previews, menus, dialogs, dragging, Start, a browser, a game or video.
    - [ ] Resize from here. The far window's own edges are mostly outside its picture, so there is almost nothing to take hold of.
    - [ ] Win+arrows and dragging to an edge here should fit the window to half of *this* screen.
    - [ ] Smoother moves: a dragged window follows the far one, so it lags by a round trip. The host could say when the mouse is on

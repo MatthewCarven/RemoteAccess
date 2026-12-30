@@ -410,3 +410,5 @@ in while no host was running. The old one is still there as `cra-host.old.exe`. 
 
 **Not checked**
 - Mouse and keys in this mode over SSH. A person using it. Real taskbar buttons and previews.
+
+**Afterwards** Matthew used it by hand over SSH and said it works well. Which parts they tried wasn't said.
