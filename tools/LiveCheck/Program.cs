@@ -116,6 +116,11 @@ await using (var separate = new Link(separate: true))
         Find(s, main) is { Kind: WindowKind.Window, Owner: 0 } m && Find(s, dialog) is { Kind: WindowKind.Dialog } d && d.Owner == m.Id
         && Find(s, list) is { Kind: WindowKind.Popup } p && p.Owner == d.Id && Find(s, loose) is { Kind: WindowKind.Popup }));
 
+    // A red and see-through icon of our own making, set the way programs do.
+    main.GiveIcon(0xFFFF0000, 0x00000000);
+    Check("its icon arrives, see-through where it is", await separate.Until(s => Find(s, main) is { } m && s.IconOf(m.Id) is { Width: 32, Height: 32 } i
+        && BitConverter.ToUInt32(i.Pixels, 4 * (5 * 32 + 5)) == 0xFFFF0000 && BitConverter.ToUInt32(i.Pixels, 4 * (25 * 32 + 25)) == 0));
+
     List<InputEvent> passed = [];
     TestWindow[] windows = [main, dialog];
     using var orders = new WindowOrders(id => id <= windows.Length ? windows[id - 1].Handle : 0, passed.Add);

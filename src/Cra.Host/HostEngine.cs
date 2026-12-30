@@ -156,6 +156,8 @@ public sealed class HostEngine : IDisposable
     /// change, and each look at a 4K desktop moves 33 MB.
     /// </summary>
     const int WallpaperInUse = 2, WallpaperIdle = 8;
+    /// <summary>Ticks from one look at a window's icon to the next.</summary>
+    const int IconEvery = 60;
 
     sealed class Tracked
     {
@@ -167,7 +169,8 @@ public sealed class HostEngine : IDisposable
         public byte Opacity = 255;
         public WindowKind Kind;
         public byte[] Faded = [];
-        public int RetryIn, Waited;
+        public int RetryIn, Waited, IconIn;
+        public nint Icon;
 
         public void Stop()
         {
@@ -255,7 +258,18 @@ public sealed class HostEngine : IDisposable
             pixels += size;
             t.Fresh = false;
         }
-        var update = _encoder.Encode(infos, pictures, WindowList.Desktop(), Pointer.Now(), _copying?.Poll(), done);
+        Dictionary<uint, Picture> icons = [];
+        if (_separate)
+            foreach (var w in live)
+            {
+                var t = _tracked[w.Handle];
+                if (t.Kind == WindowKind.Popup || t.IconIn-- > 0) continue;
+                t.IconIn = IconEvery;
+                if (WindowIcon.Find(w.Handle) is var icon && (icon == 0 || icon == t.Icon) || WindowIcon.Read(icon) is not { } image) continue;
+                t.Icon = icon;
+                icons[t.Id] = image;
+            }
+        var update = _encoder.Encode(infos, pictures, WindowList.Desktop(), Pointer.Now(), _copying?.Poll(), done, icons);
         foreach (var t in _tracked.Values) t.Fresh |= _encoder.IsUnfinished(t.Id);
         return update;
     }

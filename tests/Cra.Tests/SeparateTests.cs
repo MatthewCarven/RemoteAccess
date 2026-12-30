@@ -391,13 +391,40 @@ public class SeparateTests
         scene.Apply(encoder.Encode([menu with { Kind = Dialog }, window], new Dictionary<uint, Picture> { [1] = new(pixels, 100, 100) }, done: 3)!);
         Assert.Equal((1, 0), (scene.PictureNumber(1), scene.PictureNumber(2)));
 
+        var icon = new Picture([.. Enumerable.Range(0, 32 * 32 * 4).Select(i => (byte)i)], 32, 32);
+        scene.Apply(encoder.Encode([menu, window], none, done: 3, icons: new Dictionary<uint, Picture> { [1] = icon, [77] = icon })!);
+        Assert.Equal(icon.Pixels, scene.IconOf(1)!.Pixels);
+        Assert.Null(scene.IconOf(2));
+        scene.Apply(encoder.Encode([menu], none, done: 3)!);
+        Assert.Null(scene.IconOf(1));
+
         // The viewers people already have are told none of it, and would refuse it.
-        byte[] old = new SceneEncoder().Encode([menu, window], none, done: 3)!;
+        byte[] old = new SceneEncoder().Encode([menu, window], none, done: 3, icons: new Dictionary<uint, Picture> { [1] = icon })!;
         var one = new Scene();
         one.Apply(old);
         Assert.Equal([menu with { Kind = Window }, window], one.Windows);
         Assert.Equal(0, one.Done);
         Assert.Equal(old, new SceneEncoder().Encode([menu with { Kind = Window }, window], none));
+    }
+
+    [Fact]
+    public void Damaged_updates_for_separate_windows_are_refused_and_never_crash()
+    {
+        var random = new Random(1);
+        var icon = new Picture(new byte[16 * 16 * 4], 16, 16);
+        byte[] body = Packed.Unpack(new SceneEncoder { Separate = true, Controllable = true }.Encode([new(2, "menu", new(5, 5, 50, 60), Normal, 1, false, Popup), new(1, "One", new(0, 0, 100, 100), Normal, 0, true)],
+            new Dictionary<uint, Picture> { [1] = new(new byte[100 * 100 * 4], 100, 100) }, new(0, 0, 200, 200), done: 300, icons: new Dictionary<uint, Picture> { [1] = icon })!, 1 << 20);
+        new Scene { Separate = true }.Apply(Packed.Pack(body));
+        int refused = 0;
+        for (int i = 0; i < 4000; i++)
+        {
+            byte[] bad = (byte[])body.Clone();
+            for (int n = random.Next(1, 4); n > 0; n--) bad[random.Next(random.Next(2) == 0 ? 60 : bad.Length)] = (byte)random.Next(256);
+            if (random.Next(5) == 0) bad = bad[..random.Next(bad.Length)];
+            try { new Scene { Separate = true }.Apply(Packed.Pack(bad)); }
+            catch (ProtocolException) { refused++; }
+        }
+        Assert.InRange(refused, 1000, 4000);
     }
 
     [Fact]

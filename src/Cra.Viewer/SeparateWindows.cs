@@ -64,6 +64,7 @@ sealed class SeparateWindows : IDisposable
         _plan.Home = Of(_panel.WindowState == FormWindowState.Minimized ? _panel.RestoreBounds : _panel.Bounds);
         _plan.Update(windows, desktop, done);
         Apply();
+        lock (_far.Scene) foreach (var form in _forms.Values) form.TakeIcon(_far.Scene.IconOf(form.Id));
         if (pointer != _pointer)
         {
             _pointer = pointer;

@@ -14,6 +14,8 @@ sealed class LocalForm : Form
     readonly SeparateWindows _all;
     Bitmap? _picture;
     bool _placing, _inMoveLoop, _rounded;
+    Surface? _shownIcon;
+    nint _icon;
 
     public uint Id { get; }
     public WindowKind Kind { get; }
@@ -50,8 +52,19 @@ sealed class LocalForm : Form
     }
 
     protected override bool ShowWithoutActivation => true;
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); FarDesktop.Mark(Handle); }
-    protected override void OnHandleDestroyed(EventArgs e) { FarDesktop.Unmark(Handle); base.OnHandleDestroyed(e); }
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        FarDesktop.Mark(Handle);
+        if (ShowInTaskbar) TaskbarButton.Name(Handle, $"RemoteAccess.{Environment.ProcessId}.{Id}");
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        if (ShowInTaskbar) TaskbarButton.Name(Handle, null);
+        FarDesktop.Unmark(Handle);
+        base.OnHandleDestroyed(e);
+    }
 
     /// <summary>Goes where it should be, without becoming the active window.</summary>
     public void Take(LocalWindow w, string name)
@@ -72,6 +85,17 @@ sealed class LocalForm : Form
             if (!Visible) Show();
         }
         finally { _placing = false; }
+    }
+
+    /// <summary>Shows the far window's icon on the taskbar and in Alt+Tab.</summary>
+    public void TakeIcon(Surface? icon)
+    {
+        if (icon is null || icon == _shownIcon) return;
+        _shownIcon = icon;
+        using var bitmap = FarDesktop.ToBitmap(icon.Pixels, icon.Width, icon.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        nint before = _icon;
+        Icon = Icon.FromHandle(_icon = bitmap.GetHicon());
+        if (before != 0) DestroyIcon(before);
     }
 
     // ---- Drawing
@@ -177,10 +201,13 @@ sealed class LocalForm : Form
     {
         if (disposing) _picture?.Dispose();
         base.Dispose(disposing);
+        if (_icon != 0) DestroyIcon(_icon);
+        _icon = 0;
     }
 
     struct Size2 { public int X, Y; }
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(nint icon);
     [DllImport("user32.dll")] static extern bool ShowWindow(nint hwnd, int how);
     [DllImport("user32.dll")] static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern unsafe bool UpdateLayeredWindow(nint hwnd, nint screen, nint at, Size2* size, nint dc, Size2* from, uint key, uint* blend, uint flags);

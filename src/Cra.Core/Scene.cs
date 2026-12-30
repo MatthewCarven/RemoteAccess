@@ -25,7 +25,7 @@ public readonly record struct Picture(byte[] Pixels, int Width, int Height, bool
 /// <summary>The host's side of the whole desktop: windows, their stacking order and their pictures.</summary>
 public sealed class SceneEncoder
 {
-    internal const int MaxWindows = 4096, MaxTitleBytes = 2048;
+    internal const int MaxWindows = 4096, MaxTitleBytes = 2048, MaxIconSide = 64;
     /// <summary>The most one update may unpack to: a full surface of incompressible pixels, with room for the rest.</summary>
     internal const int MaxUpdateBytes = 300 << 20;
     /// <summary>Pixels in one piece of a picture sent in pieces. Half a million of a photo are about 1 MB.</summary>
@@ -53,7 +53,8 @@ public sealed class SceneEncoder
     /// <paramref name="windows"/> runs from the top of the stack down.
     /// </summary>
     /// <param name="done">How many of the viewer's orders had been carried out before the windows were looked at.</param>
-    public byte[]? Encode(IReadOnlyList<WindowInfo> windows, IReadOnlyDictionary<uint, Picture> pictures, Rect desktop = default, PointerShape pointer = default, Copied? copied = null, int done = 0)
+    /// <param name="icons">Square ones, for windows whose icon is new.</param>
+    public byte[]? Encode(IReadOnlyList<WindowInfo> windows, IReadOnlyDictionary<uint, Picture> pictures, Rect desktop = default, PointerShape pointer = default, Copied? copied = null, int done = 0, IReadOnlyDictionary<uint, Picture>? icons = null)
     {
         _body.Clear();
         bool any = false;
@@ -89,7 +90,8 @@ public sealed class SceneEncoder
 
         bool reordered = !order.AsSpan().SequenceEqual(_order);
         bool resized = desktop != _desktop, reshaped = pointer != _pointer, tell = Controllable && !_told, did = Separate && done != _done;
-        _body.Byte((byte)((reordered ? 1 : 0) | (resized ? 2 : 0) | (reshaped ? 4 : 0) | (tell ? 8 : 0) | (copied is null ? 0 : 16) | (did ? 32 : 0)));
+        var images = Separate && icons is not null ? icons.Where(i => present.Contains(i.Key)).ToArray() : [];
+        _body.Byte((byte)((reordered ? 1 : 0) | (resized ? 2 : 0) | (reshaped ? 4 : 0) | (tell ? 8 : 0) | (copied is null ? 0 : 16) | (did ? 32 : 0) | (images.Length > 0 ? 64 : 0)));
         if (tell) any = _told = true;
         if (reshaped)
         {
@@ -125,6 +127,18 @@ public sealed class SceneEncoder
             _order = order;
             any = true;
         }
+        if (images.Length > 0)
+        {
+            _body.VarUInt((uint)images.Length);
+            foreach (var (id, icon) in images)
+            {
+                if (icon.Width != icon.Height || icon.Width > MaxIconSide) throw new ArgumentException("Icons are small and square.");
+                _body.VarUInt(id);
+                _body.VarUInt((uint)icon.Width);
+                _body.Bytes(icon.Pixels);
+            }
+            any = true;
+        }
 
         foreach (var (id, picture) in pictures)
         {
@@ -152,7 +166,7 @@ public sealed class SceneEncoder
 public sealed class Scene
 {
     readonly Dictionary<uint, WindowInfo> _windows = [];
-    readonly Dictionary<uint, Surface> _surfaces = [];
+    readonly Dictionary<uint, Surface> _surfaces = [], _icons = [];
     readonly Dictionary<uint, int> _pictures = [];
     uint[] _order = [];
 
@@ -172,6 +186,8 @@ public sealed class Scene
     public Copied Copied { get; private set; }
     public int Copies { get; private set; }
     public Surface? PictureOf(uint id) => _surfaces.GetValueOrDefault(id);
+    /// <summary>What it has on the taskbar over there. A new one is a new object.</summary>
+    public Surface? IconOf(uint id) => _icons.GetValueOrDefault(id);
     /// <summary>Changes whenever the picture does. Zero until there is one.</summary>
     public int PictureNumber(uint id) => _pictures.GetValueOrDefault(id);
 
@@ -184,6 +200,7 @@ public sealed class Scene
             _windows.Remove(id);
             _surfaces.Remove(id);
             _pictures.Remove(id);
+            _icons.Remove(id);
         }
         for (int n = body.Count(SceneEncoder.MaxWindows); n > 0; n--)
         {
@@ -197,7 +214,7 @@ public sealed class Scene
             _windows[id] = new(id, title, bounds, (WindowState)(flags & 0x7F), owner, (flags & 0x80) != 0, kind);
         }
         byte parts = body.Byte();
-        if (parts > (Separate ? 63 : 31)) throw new ProtocolException("Unknown parts in an update.");
+        if (parts > (Separate ? 127 : 31)) throw new ProtocolException("Unknown parts in an update.");
         if ((parts & 8) != 0) Controllable = true;
         if ((parts & 4) != 0) Pointer = (PointerShape)body.Count((int)PointerShape.Help);
         if ((parts & 16) != 0)
@@ -217,6 +234,16 @@ public sealed class Scene
         }
         if (_order.Length != _windows.Count || _order.Distinct().Count() != _order.Length || !_order.All(_windows.ContainsKey))
             throw new ProtocolException("The stacking order doesn't match the windows.");
+        if ((parts & 64) != 0)
+            for (int n = body.Count(SceneEncoder.MaxWindows); n > 0; n--)
+            {
+                uint id = body.VarUInt();
+                int side = body.Count(SceneEncoder.MaxIconSide);
+                if (!_windows.ContainsKey(id) || side == 0) throw new ProtocolException("An icon makes no sense.");
+                var icon = new Surface(side, side);
+                body.Take(icon.Pixels.Length).CopyTo(icon.Pixels);
+                _icons[id] = icon;
+            }
         while (!body.AtEnd)
         {
             uint id = body.VarUInt();

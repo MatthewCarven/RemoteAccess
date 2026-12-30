@@ -40,6 +40,9 @@ static class SeparateCheck
         Check($"and the panel counts them (\"{_panel.Status}\")", Until(() => _panel.Status.StartsWith("4 windows. ")));
         Check("with its title, its size, and a taskbar button of its own", Enumerable.Range(1, 3).All(i => Form((uint)i) is { ShowInTaskbar: true, Owner: null } f && f.Text == $"Window {i}" && f.Size == new Size(Far((uint)i).Bounds.Width, Far((uint)i).Bounds.Height)));
         Check("a minimised one is minimised here", IsIconic(Form(4).Handle) && !IsIconic(Form(3).Handle));
+        string?[] names = [.. Enumerable.Range(1, 4).Select(i => TaskbarButton.NameOf(Form((uint)i).Handle))];
+        Check("which the taskbar won't put together with the others", names.All(n => n is { Length: > 0 }) && names.Distinct().Count() == 4);
+        Check("and the far window's icon", Until(() => Form(2).Icon is { Width: 32 } icon && icon.ToBitmap().GetPixel(9, 20) == PretendDesktop.IconColour(2, 9, 20)) && Form(3).Icon!.ToBitmap().GetPixel(9, 20) == PretendDesktop.IconColour(3, 9, 20));
         Exact(1, "every pixel of a window is right");
         Exact(3, "of another one too");
 
@@ -170,7 +173,9 @@ static class SeparateCheck
         SendMessageW(now, WmActivate, 1, before);
     }
 
-    static void Mouse(uint id, uint message, int x, int y) => PostMessageW(Form(id).Handle, message, message == WmButtonUp ? 0 : 1, y << 16 | x & 0xFFFF);
+    // Sent, not posted: a posted one says where in the window it was, and that is wrong if the window moves before it is read.
+    // Windows works that out for real ones only when they are read.
+    static void Mouse(uint id, uint message, int x, int y) => SendMessageW(Form(id).Handle, message, message == WmButtonUp ? 0 : 1, y << 16 | x & 0xFFFF);
     static void Click(uint id, int x, int y) { Mouse(id, WmButtonDown, x, y); Mouse(id, WmButtonUp, x, y); }
 
     static void Exact(uint id, string what)
@@ -196,7 +201,6 @@ static class SeparateCheck
     sealed class Nothing : IDisposable { public void Dispose() { } }
 
     [DllImport("user32.dll")] static extern nint SendMessageW(nint hwnd, uint message, nint w, nint l);
-    [DllImport("user32.dll")] static extern bool PostMessageW(nint hwnd, uint message, nint w, nint l);
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(nint hwnd, int how);
     [DllImport("user32.dll")] static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
@@ -221,6 +225,8 @@ sealed class PretendDesktop
 
     public static uint Pixel(uint id, int x, int y) => 0xFF000000 | (id * 40 + (uint)(x >> 8) * 7 + (uint)(y >> 8) * 3 & 0xFF | 0x10) << 16 | (uint)(y & 0xFF) << 8 | (uint)(x & 0xFF);
 
+    public static Color IconColour(uint id, int x, int y) => Color.FromArgb(255, (int)id * 40 & 255, y * 7, x * 7);
+
     public byte[]? Tick(bool separate)
     {
         if (!separate) throw new InvalidOperationException("The viewer didn't ask for separate windows.");
@@ -230,18 +236,24 @@ sealed class PretendDesktop
             while (_orders.Count > 0 && _orders.Peek().At <= _looks)
                 if (_orders.Dequeue().Order is var order && KeepOpen && order.Kind == InputKind.Close) Side.Done++;
                 else Side.Do(order);
-            Dictionary<uint, Picture> pictures = [];
+            Dictionary<uint, Picture> pictures = [], icons = [];
             foreach (var w in Side.Windows)
             {
                 var size = (w.Bounds.Width, w.Bounds.Height);
                 if (_drawn.GetValueOrDefault(w.Id) == size) continue;
+                if (!_drawn.ContainsKey(w.Id))
+                {
+                    var icon = new byte[32 * 32 * 4];
+                    for (int i = 0; i < 32 * 32; i++) BitConverter.TryWriteBytes(icon.AsSpan(i * 4), IconColour(w.Id, i % 32, i / 32).ToArgb());
+                    icons[w.Id] = new(icon, 32, 32);
+                }
                 _drawn[w.Id] = size;
                 var pixels = new byte[size.Width * size.Height * 4];
                 var words = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
                 for (int i = 0; i < words.Length; i++) words[i] = Pixel(w.Id, i % size.Width, i / size.Width);
                 pictures[w.Id] = new(pixels, size.Width, size.Height);
             }
-            return _separate.Encode([.. Side.Windows], pictures, Side.Desktop, done: Side.Done);
+            return _separate.Encode([.. Side.Windows], pictures, Side.Desktop, done: Side.Done, icons: icons);
         }
     }
 

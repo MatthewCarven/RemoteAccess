@@ -109,6 +109,22 @@ sealed unsafe class TestWindow : IDisposable
         Native.SetWindowPos(Handle, 1, 0, 0, 0, 0, NoActivate | NoSize | 0x2);
         Cloak(false);
     }
+    /// <summary>A 32x32 icon, one colour in the top half and another in the bottom half.</summary>
+    public void GiveIcon(uint top, uint bottom)
+    {
+        var pixels = new uint[32 * 32];
+        pixels.AsSpan(0, 16 * 32).Fill(top);
+        pixels.AsSpan(16 * 32).Fill(bottom);
+        fixed (uint* p = pixels)
+        fixed (byte* mask = new byte[32 * 4])
+        {
+            nint colour = Native.CreateBitmap(32, 32, 1, 32, p), and = Native.CreateBitmap(32, 32, 1, 1, mask);
+            var info = new Native.IconInfo { Icon = 1, Mask = and, Colour = colour };
+            Native.PostMessageW(Handle, 0x0080 /* WM_SETICON */, 1, Native.CreateIconIndirect(in info));
+            Native.DeleteObject(colour); Native.DeleteObject(and);
+        }
+    }
+
     public bool Enabled { set => Native.EnableWindow(Handle, value); }
     public bool Exists => Native.IsWindow(Handle);
     public void Minimise() => Native.ShowWindow(Handle, 7);                     // SW_SHOWMINNOACTIVE
@@ -167,6 +183,7 @@ static unsafe class Native
     public delegate bool EnumProc(nint hwnd, nint l);
     public struct Rect { public int Left, Top, Right, Bottom; }
     public struct Point { public int X, Y; }
+    public struct IconInfo { public int Icon, X, Y; public nint Mask, Colour; }
     public struct Msg { public nint Hwnd; public uint Message; public nint W, L; public uint Time; public Point Pt; public uint Private; }
     public struct PaintStruct { public nint Dc; public int Erase; public Rect Paint; public int Restore, IncUpdate; public fixed byte Reserved[32]; }
     public struct WndClass { public uint Style; public nint Proc; public int ClsExtra, WndExtra; public nint Instance, Icon, Cursor, Background, Menu, Name; }
@@ -208,6 +225,8 @@ static unsafe class Native
     [DllImport("user32.dll")] public static extern nint GetDC(nint hwnd);
     [DllImport("user32.dll")] public static extern int ReleaseDC(nint hwnd, nint dc);
     [DllImport("user32.dll")] public static extern bool PrintWindow(nint hwnd, nint dc, uint flags);
+    [DllImport("user32.dll")] public static extern nint CreateIconIndirect(in IconInfo info);
+    [DllImport("gdi32.dll")] public static extern nint CreateBitmap(int w, int h, uint planes, uint bits, void* pixels);
     [DllImport("gdi32.dll")] public static extern nint CreateSolidBrush(uint color);
     [DllImport("gdi32.dll")] public static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] public static extern nint CreateCompatibleDC(nint dc);
