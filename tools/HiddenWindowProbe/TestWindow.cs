@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Cra.Host;
 
-// Shared with tools/LiveCheck.
+// Shared with tools/LiveCheck and tools/OrdersCheck.
 
 sealed unsafe class TestWindow : IDisposable
 {
@@ -10,16 +10,19 @@ sealed unsafe class TestWindow : IDisposable
     static readonly Dictionary<nint, TestWindow> All = [];
     readonly Thread _thread;
     readonly bool _animate;
+    readonly Action<string>? _tell;
     int _painted;
     public nint Handle { get; private set; }
     public string Title { get; }
     public int Painted => Volatile.Read(ref _painted) & 0xFFFF;
 
     /// <param name="menuLike">Gives it the styles menus and tooltips have, which Windows refuses to capture directly.</param>
+    /// <param name="tell">Gets a line for each thing the mouse and keyboard do in it. Positions count from its corner, the title bar included.</param>
     /// <param name="glass">See-through: either FillGlass gives it pixels with their own transparency, or Fade sets one opacity for all of it. It shows nothing before that.</param>
-    public TestWindow(string title, bool animate, bool menuLike = false, bool glass = false, TestWindow? owner = null)
+    public TestWindow(string title, bool animate, bool menuLike = false, bool glass = false, TestWindow? owner = null, Action<string>? tell = null, bool clickThrough = false)
     {
         _animate = animate;
+        _tell = tell;
         Title = title;
         using var ready = new ManualResetEventSlim();
         _thread = new Thread(() =>
@@ -30,9 +33,10 @@ sealed unsafe class TestWindow : IDisposable
                 var wc = new Native.WndClass { Proc = Marshal.GetFunctionPointerForDelegate(Proc), Name = (nint)name };
                 Native.RegisterClassW(in wc);
                 // An ordinary top-level window, created hidden. ShowAtBottom reveals it behind everything else.
-                Handle = Native.CreateWindowExW((menuLike ? 0x08000080u : 0) | (glass ? 0x00080000u : 0), cls, title, menuLike ? 0x80000000 : 0x00CF0000, 0, 0, 100, 100, owner?.Handle ?? 0, 0, 0, 0);
+                Handle = Native.CreateWindowExW((menuLike ? 0x08000080u : 0) | (glass || clickThrough ? 0x00080000u : 0) | (clickThrough ? 0x20u : 0), cls, title, menuLike ? 0x80000000 : 0x00CF0000, 0, 0, 100, 100, owner?.Handle ?? 0, 0, 0, 0);
             }
             lock (All) All[Handle] = this;
+            if (clickThrough) Native.SetLayeredWindowAttributes(Handle, 0, 255, 2);
             if (_animate) Native.SetTimer(Handle, 1, 15, 0);
             ready.Set();
             while (Native.GetMessageW(out var msg, 0, 0, 0) > 0) Native.DispatchMessageW(in msg);
@@ -46,8 +50,11 @@ sealed unsafe class TestWindow : IDisposable
     {
         TestWindow? me;
         lock (All) All.TryGetValue(hwnd, out me);
+        me?.Tell(msg, w, l);
         switch (msg)
         {
+            case 0x0205 when me?._tell is not null: me.OpenMenu(); return 0;    // WM_RBUTTONUP
+            case 0x0010 when me?.Asks is { } asked: asked.Enabled = true; break; // WM_CLOSE: answered, so its window can be used again
             case 0x0113: Native.InvalidateRect(hwnd, 0, false); return 0;       // WM_TIMER
             case 0x0005: Native.InvalidateRect(hwnd, 0, false); return 0;       // WM_SIZE: lay out again, as real programs do
             case 0x0014: return 1;                                              // WM_ERASEBKGND
@@ -56,6 +63,35 @@ sealed unsafe class TestWindow : IDisposable
             case 0x0002: Native.PostQuitMessage(0); return 0;                   // WM_DESTROY
         }
         return Native.DefWindowProcW(hwnd, msg, w, l);
+    }
+
+    /// <summary>The window that can't be used until this one, a dialog, is closed.</summary>
+    public TestWindow? Asks { get; init; }
+
+    void Tell(uint msg, nint w, nint l)
+    {
+        if (_tell is null) return;
+        if (msg is 0x0201 or 0x0204)                                            // WM_LBUTTONDOWN, WM_RBUTTONDOWN
+        {
+            var at = new Native.Point { X = (short)(l & 0xFFFF), Y = (short)(l >> 16) };
+            Native.ClientToScreen(Handle, ref at);
+            Native.DwmGetWindowAttribute(Handle, 9, out Native.Rect frame, sizeof(Native.Rect));
+            _tell($"{Title} down {at.X - frame.Left} {at.Y - frame.Top}");
+        }
+        else if (msg == 0x020A) _tell($"{Title} wheel {(short)(w >> 16)}");     // WM_MOUSEWHEEL
+        else if (msg == 0x0100) _tell($"{Title} key {w}");                      // WM_KEYDOWN
+        else if (msg == 0x0211) _tell($"{Title} menu");                         // WM_ENTERMENULOOP
+    }
+
+    void OpenMenu()
+    {
+        nint menu = Native.CreatePopupMenu();
+        Native.AppendMenuW(menu, 0, 1, "First choice");
+        Native.AppendMenuW(menu, 0, 2, "Second choice");
+        Native.GetWindowRect(Handle, out var r);
+        int picked = Native.TrackPopupMenu(menu, 0x0100 /* TPM_RETURNCMD */, r.Left + 120, r.Top + 120, 0, Handle, 0);
+        Native.DestroyMenu(menu);
+        _tell?.Invoke($"{Title} picked {picked}");
     }
 
     void Paint(nint hwnd)
@@ -99,6 +135,7 @@ sealed unsafe class TestWindow : IDisposable
 
     const uint NoActivate = 0x10, ShowWindow = 0x40, NoSize = 0x1, NoZOrder = 0x4;
     public void ShowAtBottom(int x, int y, int w, int h) => Native.SetWindowPos(Handle, 1, x, y, w, h, NoActivate | ShowWindow);
+    public void ShowAtTop(int x, int y, int w, int h, bool always = false) => Native.SetWindowPos(Handle, always ? -1 : 0, x, y, w, h, NoActivate | ShowWindow);
     public void Resize(int w, int h) => Native.SetWindowPos(Handle, 0, 0, 0, w, h, NoActivate | NoZOrder | 0x2);
     public void Move(int x, int y) => Native.SetWindowPos(Handle, 0, x, y, 0, 0, NoActivate | NoSize | NoZOrder);
     /// <summary>Restores behind everything else, cloaked on the way so it never flashes up in front.</summary>
@@ -207,6 +244,11 @@ static unsafe class Native
     [DllImport("user32.dll")] public static extern bool InvalidateRect(nint hwnd, nint rect, bool erase);
     [DllImport("user32.dll")] public static extern nint BeginPaint(nint hwnd, out PaintStruct ps);
     [DllImport("user32.dll")] public static extern bool EndPaint(nint hwnd, in PaintStruct ps);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(nint hwnd, ref Point p);
+    [DllImport("user32.dll")] public static extern nint CreatePopupMenu();
+    [DllImport("user32.dll")] public static extern bool DestroyMenu(nint menu);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool AppendMenuW(nint menu, uint flags, nint id, string text);
+    [DllImport("user32.dll")] public static extern int TrackPopupMenu(nint menu, uint flags, int x, int y, int reserved, nint hwnd, nint rect);
     [DllImport("user32.dll")] public static extern bool GetClientRect(nint hwnd, out Rect r);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(nint hwnd, out Rect r);
     [DllImport("user32.dll")] public static extern int FillRect(nint dc, in Rect r, nint brush);
@@ -221,6 +263,8 @@ static unsafe class Native
     [DllImport("user32.dll")] public static extern nint GetShellWindow();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(nint hwnd, char[] name, int max);
     [DllImport("user32.dll")] public static extern nint WindowFromPoint(Point p);
+    [DllImport("user32.dll")] public static extern nint ChildWindowFromPointEx(nint parent, Point p, uint flags);
+    [DllImport("user32.dll")] public static extern nint GetDesktopWindow();
     [DllImport("user32.dll")] public static extern nint GetAncestor(nint hwnd, uint flags);
     [DllImport("user32.dll")] public static extern nint GetDC(nint hwnd);
     [DllImport("user32.dll")] public static extern int ReleaseDC(nint hwnd, nint dc);
@@ -240,4 +284,5 @@ static unsafe class Native
     [DllImport("dwmapi.dll")] public static extern int DwmUpdateThumbnailProperties(nint thumb, in ThumbProps props);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(nint hwnd, uint attr, in int value, int size);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint hwnd, uint attr, out int value, int size);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint hwnd, uint attr, out Rect value, int size);
 }

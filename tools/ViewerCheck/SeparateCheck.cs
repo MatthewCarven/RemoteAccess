@@ -37,7 +37,7 @@ static class SeparateCheck
         _panel = new PanelForm(new(null, server.Port, token, ViewOnly: false));
         _panel.Show();
         Check("each far window gets a window here", Until(() => Shows(1) && Shows(2) && Shows(3) && Shows(4) && Form(3).Picture is not null && Form(1).Picture is not null));
-        Check($"and the panel counts them (\"{_panel.Status}\")", Until(() => _panel.Status.StartsWith("4 windows. ")));
+        Check("and the panel counts them", Until(() => _panel.Status.StartsWith("4 windows. ")));
         Check("with its title, its size, and a taskbar button of its own", Enumerable.Range(1, 3).All(i => Form((uint)i) is { ShowInTaskbar: true, Owner: null } f && f.Text == $"Window {i}" && f.Size == new Size(Far((uint)i).Bounds.Width, Far((uint)i).Bounds.Height)));
         Check("a minimised one is minimised here", IsIconic(Form(4).Handle) && !IsIconic(Form(3).Handle));
         string?[] names = [.. Enumerable.Range(1, 4).Select(i => TaskbarButton.NameOf(Form((uint)i).Handle))];

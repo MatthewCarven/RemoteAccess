@@ -15,6 +15,7 @@
     <Project Path="tools/ClipboardCheck/ClipboardCheck.csproj" />
     <Project Path="tools/HiddenWindowProbe/HiddenWindowProbe.csproj" />
     <Project Path="tools/LiveCheck/LiveCheck.csproj" />
+    <Project Path="tools/OrdersCheck/OrdersCheck.csproj" />
     <Project Path="tools/ViewerCheck/ViewerCheck.csproj" />
   </Folder>
 </Solution>

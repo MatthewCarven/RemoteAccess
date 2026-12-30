@@ -26,6 +26,7 @@ static class Program
 
         Application.ThreadException += (_, e) => Check($"nothing goes wrong inside the viewer: {e.Exception}", false);     // instead of a dialog
         if (args.Contains("separate")) return SeparateCheck.Run();
+        if (args is ["joined", var port, var token, var width, var height]) return JoinedCheck.Run(int.Parse(port), token, int.Parse(width), int.Parse(height));
 
         Environment.SetEnvironmentVariable("CRA_SSH", Environment.ProcessPath);
         Environment.SetEnvironmentVariable(PipeName, $"cra-check.{Environment.ProcessId}");

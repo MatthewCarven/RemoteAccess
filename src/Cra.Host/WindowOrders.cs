@@ -11,7 +11,8 @@ namespace Cra.Host;
 /// </summary>
 /// <param name="find">The window with this id, or 0.</param>
 /// <param name="act">Works the mouse and keyboard.</param>
-public sealed unsafe class WindowOrders(Func<uint, nint> find, Action<InputEvent> act) : IDisposable
+/// <param name="at">The top-level window that a click at this point would go to. Checks in a hidden window station need another way to tell.</param>
+public sealed unsafe class WindowOrders(Func<uint, nint> find, Action<InputEvent> act, Func<int, int, nint>? at = null) : IDisposable
 {
     /// <summary>How long to wait for another program to do what it was asked. One that hangs mustn't hold up everything else.</summary>
     const int PatienceMs = 300;
@@ -81,7 +82,7 @@ public sealed unsafe class WindowOrders(Func<uint, nint> find, Action<InputEvent
 
     bool IsUnderMouse()
     {
-        nint hit = GetAncestor(WindowFromPoint(_mouse), Root);
+        nint hit = at is null ? GetAncestor(WindowFromPoint(_mouse), Root) : at(_mouse.X, _mouse.Y);
         if (hit == _aim) return true;
         // Clicks fall through some tooltips, and are meant to.
         return (GetWindowLongW(_aim, -20) & 0x20 /* WS_EX_TRANSPARENT */) != 0 && GetAncestor(hit, RootOwner) == GetAncestor(_aim, RootOwner);

@@ -146,6 +146,39 @@ await using (var separate = new Link(separate: true))
     orders.Act(new(InputKind.Wheel, 120));
     Check("nor does a click", passed.Count == 1 - 1);
 }
+
+// The same with the real viewer, in a window station of its own, where nobody has to see it.
+{
+    using var main = new TestWindow("cra live main", animate: false);
+    using var dialog = new TestWindow("cra live dialog", animate: false, owner: main);
+    using var list = new TestWindow("cra live list", animate: false, menuLike: true, owner: dialog);
+    foreach (var (window, at) in new[] { (main, 0), (dialog, 40), (list, 60) }) window.ShowAtBottom(spot.X + at, spot.Y + at, W - 2 * at, H - at);
+    var size = WindowList.Read(Environment.ProcessId).Find(w => w.Handle == main.Handle).Bounds;
+    var token = new byte[Wire.TokenBytes];
+    Random.Shared.NextBytes(token);
+    using var stop = new CancellationTokenSource();
+    var server = new HostServer(0, token, wantsSeparate => { var engine = new HostEngine(Environment.ProcessId, separate: wantsSeparate); return (engine.Tick, null, engine); });
+    server.Listen();
+    Task sharing = Task.Run(() => server.RunAsync(stop.Token));
+    string tools = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")), built = Path.Combine("bin", "Release");
+    var start = new ProcessStartInfo(Path.Combine(tools, "ClipboardCheck", built, "net10.0-windows10.0.19041.0", "ClipboardCheck.exe")) { RedirectStandardOutput = true, CreateNoWindow = true };
+    foreach (string a in new[] { "--run", $"\"{Path.Combine(tools, "ViewerCheck", built, "net10.0-windows", "ViewerCheck.exe")}\"", "joined", $"{server.Port}", Convert.ToHexString(token), $"{size.Width}", $"{size.Height}" }) start.ArgumentList.Add(a);
+    using var viewer = Process.Start(start)!;
+    while (await viewer.StandardOutput.ReadLineAsync() is { } line)
+    {
+        if (line == "ready")
+        {
+            Native.GetWindowRect(main.Handle, out var all);
+            main.Resize(all.Right - all.Left - 60, all.Bottom - all.Top - 40);
+            dialog.Dispose();
+        }
+        else if (line.StartsWith("ok ") || line.StartsWith("FAILED ")) Console.WriteLine($"{line[..8]}the real viewer: {line[8..]}");
+    }
+    await viewer.WaitForExitAsync();
+    if (viewer.ExitCode != 0) failures++;
+    stop.Cancel();
+    await sharing;
+}
 var shell = WindowList.Read().Where(w => w.Shell).ToArray();
 Check($"the taskbar and the wallpaper aren't counted as windows ({shell.Length} such things)", shell.Any(w => w.Wallpaper) && shell.Any(w => !w.Wallpaper && w.Bounds.Width > 1000 && w.Bounds.Height < 200));
 
