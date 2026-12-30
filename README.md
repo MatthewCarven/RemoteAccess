@@ -89,7 +89,7 @@ Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc go to the other computer too. Ctrl+Al
 forget the way out.
 
 **Separate windows.** With `--separate`, or "Separate windows" in the same menu, each window over there becomes a window here, among
-your own and with its own taskbar button. This is a first version, tried so far only by automatic checks.
+your own and with its own taskbar button. This is a first version, which nobody has worked with yet.
 
 - Use them like the windows they show. Their title bars and buttons are the other computer's, and do what they do there.
 - Closing one here, from the taskbar for example, asks its program to close, as its X would. If it has a question first, that

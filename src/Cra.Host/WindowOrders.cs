@@ -132,6 +132,7 @@ public sealed unsafe class WindowOrders(Func<uint, nint> find, Action<InputEvent
         if (GetLastActivePopup(window) is var last && last != window && IsWindowEnabled(last)) return last;
         return GetWindow(window, 6 /* GW_ENABLEDPOPUP */) is var popup and not 0 ? popup : window;
     }
+
     static void Place(nint window, Rect to)
     {
         if (!IsWindow(window)) return;

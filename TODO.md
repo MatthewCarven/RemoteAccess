@@ -46,8 +46,9 @@
    - [ ] Say so in the viewer when Windows refuses the input (lock screen, UAC, administrator windows).
 4. [ ] **Separate windows**: each remote window as a real window on the viewer's desktop, with its own taskbar preview.
    - [x] First version (2026-12-30): `cra-view --separate`, or the title bar's menu. Passes its automatic checks.
-   - [ ] Run `OrdersCheck` on a real desktop that nobody is using. Whether clicks, keys and the active window reach the right program
-     has never been tried outside a hidden window station, where there is no mouse or focus.
+   - [x] `OrdersCheck` on Matthew's desktop, with the real mouse and focus (2026-12-30). It found one fault and led to another; both fixed.
+   - [ ] Now and then (3 of about 30 starts) the first turn of the wheel right after that test starts reaches no window. Never seen with a
+     later one, nor in 250 turns made to provoke it. Reason unknown.
    - [ ] Put the new `cra-host.exe` on the desktop. Needed for this mode only. Matthew's to say when.
    - [ ] Matthew to try it by hand: taskbar buttons and their previews, menus, dialogs, dragging, Start, a browser, a game or video.
    - [ ] Resize from here. The far window's own edges are mostly outside its picture, so there is almost nothing to take hold of.

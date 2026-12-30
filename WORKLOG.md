@@ -372,3 +372,26 @@ Matthew asked for separate windows, item 4 of the list, as a job of its own. It 
 - Clicks, keys, drags and the active window with a real mouse and focus. `OrdersCheck` is made for that, and has only run in the
   hidden station, where there are none.
 - This mode over SSH, with another computer, or by a person. Real taskbar buttons and previews.
+
+## 2026-12-30, late evening: separate windows, with a real mouse
+
+Matthew allowed `OrdersCheck` on the desktop, and then said not to wait until nobody used it. It ran from a folder and a task of its
+own, both removed since. The installed `cra-host.exe` wasn't touched.
+
+**Found, and fixed in the host**
+- A window that waits for an answer to its dialog was made active itself, and not the dialog, if that had never been active before.
+- Raising a window is two requests that its program carries out in its own time. The host looked at what was under the mouse
+  between the two, so a click could still go to the window above. A slow window in the hidden station shows it every time.
+
+**Found, and fixed in the check**
+- Its window that is always on top never was, on a real desktop: Windows ignored that in the call that first shows the window. So
+  that part had checked nothing there. It now makes sure first.
+
+**Checked**
+- The final version 8 times on the desktop: all 25 checks each time. Clicks on covered windows, the wheel, keys, a drag, a real menu, a
+  dialog, minimising, closing. A background program's order makes a window active in about 0.1 s the first time, then in 10 ms.
+- `check.ps1`: 160 unit tests and 142 window checks, all passed. Four of the checks are new, and two of those failed before the fixes.
+
+**Not checked**
+- This mode over SSH, or by a person. Real taskbar buttons and previews.
+- Why the wheel's first turn is lost now and then. See the TODO.

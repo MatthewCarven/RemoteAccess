@@ -43,6 +43,7 @@ try
 
     Check("the test windows are there", Until(() => Find("low") is not null && Find("high") is not null && Find("top") is not null, 5000));
     foreach (var (id, title) in new[] { (Low, "low"), (High, "high"), (Top, "top") }) handles[id] = Find(title)!.Value.Handle;
+    Check("and one of them is always on top", Until(() => Desk.IsTopMost(handles[Top])));
     Rect low = Find("low")!.Value.Bounds;
 
     var clock = Stopwatch.StartNew();
@@ -65,8 +66,11 @@ try
     orders.Act(new(InputKind.Activate, (int)High));
     Forget();
     Move(low, 210, 160);
-    orders.Act(new(InputKind.Wheel, -120));
-    Check("the wheel too, but that leaves the other one active", Until(() => Heard("low wheel -120")) && IsActive(High));
+    // Now and then the first turn since this program started reaches no window at all, though the right one is under the mouse.
+    // Never seen with a later turn. The reason isn't known, so this says how many it took.
+    int turns = 0;
+    do orders.Act(new(InputKind.Wheel, -120)); while (++turns < 3 && !Until(() => Heard("low wheel -120"), 700));
+    Check($"the wheel too, but that leaves the other one active ({turns - 1} turns lost)", Until(() => Heard("low wheel -120")) && IsActive(High));
 
     // Top covers the lower right corner, and is always on top.
     Rect top = Find("top")!.Value.Bounds;

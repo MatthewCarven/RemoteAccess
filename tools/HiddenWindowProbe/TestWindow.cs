@@ -139,7 +139,12 @@ sealed unsafe class TestWindow : IDisposable
 
     const uint NoActivate = 0x10, ShowWindow = 0x40, NoSize = 0x1, NoZOrder = 0x4;
     public void ShowAtBottom(int x, int y, int w, int h) => Native.SetWindowPos(Handle, 1, x, y, w, h, NoActivate | ShowWindow);
-    public void ShowAtTop(int x, int y, int w, int h, bool always = false) => Native.SetWindowPos(Handle, always ? -1 : 0, x, y, w, h, NoActivate | ShowWindow);
+    public void ShowAtTop(int x, int y, int w, int h, bool always = false)
+    {
+        Native.SetWindowPos(Handle, 0, x, y, w, h, NoActivate | ShowWindow);
+        // Asked for in the call that first shows it, this had no effect on a real desktop.
+        if (always) Native.SetWindowPos(Handle, -1, 0, 0, 0, 0, NoActivate | NoSize | 0x2);
+    }
     public void Resize(int w, int h) => Native.SetWindowPos(Handle, 0, 0, 0, w, h, NoActivate | NoZOrder | 0x2);
     public void Move(int x, int y) => Native.SetWindowPos(Handle, 0, x, y, 0, 0, NoActivate | NoSize | NoZOrder);
     /// <summary>Restores behind everything else, cloaked on the way so it never flashes up in front.</summary>
