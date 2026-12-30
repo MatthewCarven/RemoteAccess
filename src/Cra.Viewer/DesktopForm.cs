@@ -15,6 +15,7 @@ namespace Cra.Viewer;
 sealed class DesktopForm : Form
 {
     readonly FarDesktop _far;
+    readonly Address _address;
     readonly SemaphoreSlim _changed = new(0);
     string _name;
     readonly SystemKeys _systemKeys;
@@ -33,6 +34,7 @@ sealed class DesktopForm : Form
 
     public DesktopForm(Address address)
     {
+        _address = address;
         _far = new(address, separate: false, this);
         _name = _far.Name;
         _far.Updated += Changed;
@@ -66,6 +68,7 @@ sealed class DesktopForm : Form
         AppendMenuW(menu, 0x800 /* MF_SEPARATOR */, 0, null);
         AppendMenuW(menu, 0, SwitchCommand, "Actual size\tCtrl+Alt+Enter");
         AppendMenuW(menu, 0, FillCommand, "Full screen\tCtrl+Alt+Shift+Enter");
+        AppendMenuW(menu, 0, SeparateCommand, "Separate windows");
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
@@ -307,6 +310,7 @@ sealed class DesktopForm : Form
             && (ModifierKeys & (Keys.Control | Keys.Alt)) == (Keys.Control | Keys.Alt)) Hint();
         if (m.Msg == 0x0112 && ((int)m.WParam & 0xFFF0) == SwitchCommand) { Switch(); return; }     // WM_SYSCOMMAND
         if (m.Msg == 0x0112 && ((int)m.WParam & 0xFFF0) == FillCommand) { FillScreen(!FillsScreen); return; }
+        if (m.Msg == 0x0112 && ((int)m.WParam & 0xFFF0) == SeparateCommand) { PanelForm.SwitchTo(_address, separate: true); Close(); return; }
         if (_control && _far.Take(m)) return;
         base.WndProc(ref m);
     }
@@ -317,7 +321,7 @@ sealed class DesktopForm : Form
         base.Dispose(disposing);
     }
 
-    internal const int SwitchCommand = 0x10, FillCommand = 0x20;
+    internal const int SwitchCommand = 0x10, FillCommand = 0x20, SeparateCommand = 0x30;
     struct Msg { public nint Hwnd; public uint Message; public nint W, L; public uint Time; public int X, Y; public uint Private; }
     [DllImport("user32.dll")] static extern bool PeekMessageW(out Msg msg, nint hwnd, uint min, uint max, uint how);
     [DllImport("user32.dll")] static extern bool TranslateMessage(in Msg msg);

@@ -217,6 +217,13 @@ public class InputTests
                 Assert.InRange((to[y * w + x] >> 8 & 255) - sum / weight, -2, 2);
                 Assert.Equal(0xFFu, to[y * w + x] >> 24);
             }
+
+        // The same goes for how see-through it is, if that matters.
+        var solid = (uint[])to.Clone();
+        Shrink.Average(from, to, w, h, seeThrough: true);
+        Assert.Equal(solid.Select(p => p & 0xFFFFFF), to.Take(w * h).Select(p => p & 0xFFFFFF));
+        if (w == width) Assert.Equal(from.Pixels.Where((_, i) => i % 4 == 3), to.Select(p => (byte)(p >> 24)));
+        else Assert.InRange(to.Average(p => (double)(p >> 24)), 100, 156);
     }
 
     [Fact]

@@ -88,10 +88,11 @@ public readonly record struct Fit(Rect Desktop, int Width, int Height, bool Actu
 public static class Shrink
 {
     /// <summary>
-    /// Draws an opaque picture smaller, each new pixel being the average of all it covers, which keeps small text as
+    /// Draws a picture smaller, each new pixel being the average of all it covers, which keeps small text as
     /// readable as it can be. <paramref name="to"/> is tightly packed.
     /// </summary>
-    public static void Average(Surface from, uint[] to, int width, int height)
+    /// <param name="seeThrough">Keeps the pixels' transparency. Otherwise the picture counts as solid.</param>
+    public static void Average(Surface from, uint[] to, int width, int height, bool seeThrough = false)
     {
         if (width > from.Width || height > from.Height || to.Length < width * height) throw new ArgumentException("This only makes pictures smaller.");
         // Positions are in 256ths of a source pixel, so partly covered pixels count for their part.
@@ -102,7 +103,7 @@ public static class Shrink
             for (int x = 0; x < width; x++)
             {
                 long left = (long)x * from.Width * 256 / width, right = (long)(x + 1) * from.Width * 256 / width;
-                ulong r = 0, g = 0, b = 0, weight = 0;
+                ulong r = 0, g = 0, b = 0, a = 0, weight = 0;
                 for (long sy = top >> 8; sy << 8 < bottom; sy++)
                 {
                     ulong tall = (ulong)(Math.Min(bottom, sy + 1 << 8) - Math.Max(top, sy << 8));
@@ -111,11 +112,11 @@ public static class Shrink
                     {
                         ulong w = tall * (ulong)(Math.Min(right, sx + 1 << 8) - Math.Max(left, sx << 8));
                         uint p = line[row + (int)sx];
-                        r += (p >> 16 & 255) * w; g += (p >> 8 & 255) * w; b += (p & 255) * w; weight += w;
+                        r += (p >> 16 & 255) * w; g += (p >> 8 & 255) * w; b += (p & 255) * w; a += (p >> 24) * w; weight += w;
                     }
                 }
                 ulong half = weight / 2;
-                to[y * width + x] = 0xFF000000 | (uint)((r + half) / weight) << 16 | (uint)((g + half) / weight) << 8 | (uint)((b + half) / weight);
+                to[y * width + x] = (seeThrough ? (uint)((a + half) / weight) : 255) << 24 | (uint)((r + half) / weight) << 16 | (uint)((g + half) / weight) << 8 | (uint)((b + half) / weight);
             }
         });
     }

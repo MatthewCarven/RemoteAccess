@@ -21,17 +21,21 @@ if ($code -ne 0) {
 $tests = Start-ThreadJob { param($r, $l) dotnet test "$r\tests\Cra.Tests\Cra.Tests.csproj" -c Release --no-build --nologo --logger 'console;verbosity=normal' *> "$l\tests.log"; $LASTEXITCODE } -ArgumentList $root, $logs
 $clip = Start-ThreadJob { param($r, $l, $w) & "$r\tools\ClipboardCheck\$w\ClipboardCheck.exe" *> "$l\clipboard.log"; $LASTEXITCODE } -ArgumentList $root, $logs, $win
 $view = Start-ThreadJob { param($r, $l, $w) & "$r\tools\ClipboardCheck\$w\ClipboardCheck.exe" --run "`"$r\tools\ViewerCheck\bin\Release\net10.0-windows\ViewerCheck.exe`"" *> "$l\viewer.log"; $LASTEXITCODE } -ArgumentList $root, $logs, $win
+$apart = Start-ThreadJob { param($r, $l, $w) & "$r\tools\ClipboardCheck\$w\ClipboardCheck.exe" --run "`"$r\tools\ViewerCheck\bin\Release\net10.0-windows\ViewerCheck.exe`"" separate *> "$l\separate.log"; $LASTEXITCODE } -ArgumentList $root, $logs, $win
 $bench = Start-ThreadJob { param($r, $l) & "$r\tools\ByteBench\bin\Release\net10.0-windows\ByteBench.exe" *> "$l\bytes.log"; $LASTEXITCODE } -ArgumentList $root, $logs
 if ((Receive-Job $tests -Wait) -ne 0) { $failed += 'unit tests' }
 if ((Receive-Job $bench -Wait) -ne 0) { $failed += 'byte benchmark' }
 if ((Receive-Job $clip -Wait) -ne 0) { $failed += 'clipboard' }
 if ((Receive-Job $view -Wait) -ne 0) { $failed += 'viewer' }
+if ((Receive-Job $apart -Wait) -ne 0) { $failed += 'separate windows' }
 "== Unit tests"
 Get-Content "$logs\tests.log" | Where-Object { $_ -cmatch '^\s+Failed |Assert|Expected:|Actual:|Total tests|^\s+Passed:|^\s+Failed:' }
 "`n== Clipboard, in a hidden window station of its own"
 Get-Content "$logs\clipboard.log"
 "`n== The viewer's window, in a hidden window station too"
 Get-Content "$logs\viewer.log"
+"`n== Separate windows, the same way"
+Get-Content "$logs\separate.log"
 "`n== Bytes sent"
 Get-Content "$logs\bytes.log"
 

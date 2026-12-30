@@ -227,11 +227,11 @@ public sealed class HostServer(int port, byte[] token, Func<bool, (Func<byte[]?>
 public static class ViewerClient
 {
     /// <summary>Connects and keeps <paramref name="scene"/> current, calling <paramref name="updated"/> after each update (size in bytes).</summary>
-    public static async Task RunAsync(int port, byte[] token, Scene scene, Action<int> updated, CancellationToken stop)
+    public static async Task RunAsync(int port, byte[] token, Scene scene, Action<int> updated, CancellationToken stop, InputQueue? input = null)
     {
         using var client = new TcpClient { NoDelay = true };
         await client.ConnectAsync(IPAddress.Loopback, port, stop);
-        await RunAsync(client.GetStream(), token, scene, updated, stop);
+        await RunAsync(client.GetStream(), token, scene, updated, stop, input);
     }
 
     /// <summary>The same over a connection that is already there, such as SSH to a <see cref="HostRelay"/>, which needs no token.</summary>

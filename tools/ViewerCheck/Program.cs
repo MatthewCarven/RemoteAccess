@@ -1,5 +1,6 @@
 // The viewer's own window against a pretend 4K host: what it paints, and what it makes of the mouse and keyboard.
 // It would take over the screen, so it only runs in a hidden window station:  ClipboardCheck --run ViewerCheck.exe
+// With "separate" after that, it checks the separate windows instead (SeparateCheck.cs).
 // Nothing is really pointing at a window in there. Windows says at once that the mouse left, so a button is held instead.
 
 using System.Diagnostics;
@@ -23,10 +24,12 @@ static class Program
         if (args.Contains("relay")) return PretendHost();
         if (!StationName().StartsWith("cra-check.")) { Console.WriteLine("Run this through ClipboardCheck --run, or it would take over the screen."); return 3; }
 
+        Application.ThreadException += (_, e) => Check($"nothing goes wrong inside the viewer: {e.Exception}", false);     // instead of a dialog
+        if (args.Contains("separate")) return SeparateCheck.Run();
+
         Environment.SetEnvironmentVariable("CRA_SSH", Environment.ProcessPath);
         Environment.SetEnvironmentVariable(PipeName, $"cra-check.{Environment.ProcessId}");
         new Thread(Listen) { IsBackground = true }.Start();
-        Application.ThreadException += (_, e) => Check($"nothing goes wrong inside the viewer: {e.Exception}", false);     // instead of a dialog
         _form = new DesktopForm(new("pretend@host", 0, null, ViewOnly: false));
         _form.Show();
         Resize(1600, 900);
@@ -124,6 +127,11 @@ static class Program
         Check("a maximised one too, which still knows its own size", filled && maximised && _form.Bounds == windowed);
 
         _form.Close();
+        return Result();
+    }
+
+    internal static int Result()
+    {
         Console.WriteLine(_failures == 0 ? "\nAll checks passed." : $"\n{_failures} FAILED.");
         return _failures == 0 ? 0 : 1;
     }
@@ -201,7 +209,7 @@ static class Program
     static void Mouse(uint message, int x, int y) => PostMessageW(_form.Handle, message, message == WmButtonUp ? 0 : 1, y << 16 | x & 0xFFFF);
     static void Key(uint message, int details) => SendMessageW(_form.Handle, message, 0x0D, details);
 
-    static void Hold(params int[] keys)
+    internal static void Hold(params int[] keys)
     {
         var state = new byte[256];
         foreach (int k in keys) state[k] = 0x80;
@@ -243,7 +251,7 @@ static class Program
         return wrong == 0;
     }
 
-    static bool Until(Func<bool> condition, int ms = 8000)
+    internal static bool Until(Func<bool> condition, int ms = 8000)
     {
         for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < ms; Thread.Sleep(2))
         {
@@ -253,7 +261,7 @@ static class Program
         return false;
     }
 
-    static void Check(string what, bool ok)
+    internal static void Check(string what, bool ok)
     {
         if (!ok) _failures++;
         Console.WriteLine($"{(ok ? "ok    " : "FAILED")}  {what}");

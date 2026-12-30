@@ -7,6 +7,7 @@
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\..\tests\Cra.Tests\FarSide.cs" Link="FarSide.cs" />
     <ProjectReference Include="..\..\src\Cra.Viewer\Cra.Viewer.csproj" />
   </ItemGroup>
 </Project>

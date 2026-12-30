@@ -62,7 +62,7 @@ sealed class FarDesktop : IDisposable
         {
             await Task.Run(async () =>
             {
-                if (_address.Computer is null) { await ViewerClient.RunAsync(_address.Port, _address.Token!, Scene, Arrived, _stop.Token); return; }
+                if (_address.Computer is null) { await ViewerClient.RunAsync(_address.Port, _address.Token!, Scene, Arrived, _stop.Token, Input); return; }
                 await using var far = new SshStream(_address.Computer, RemoteProgram);
                 await ViewerClient.RunAsync(far, null, Scene, Arrived, _stop.Token, Input);
             });
@@ -172,10 +172,10 @@ sealed class FarDesktop : IDisposable
         PointerShape.Help => Cursors.Help, _ => Cursors.Default,
     };
 
-    public static Bitmap ToBitmap(ReadOnlySpan<byte> pixels, int width, int height)
+    public static Bitmap ToBitmap(ReadOnlySpan<byte> pixels, int width, int height, PixelFormat format = PixelFormat.Format32bppRgb)
     {
-        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
-        var bits = bitmap.LockBits(new(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+        var bitmap = new Bitmap(width, height, format);
+        var bits = bitmap.LockBits(new(0, 0, width, height), ImageLockMode.WriteOnly, format);
         for (int y = 0; y < height; y++)
             unsafe { pixels.Slice(y * width * 4, width * 4).CopyTo(new((byte*)bits.Scan0 + y * bits.Stride, width * 4)); }
         bitmap.UnlockBits(bits);

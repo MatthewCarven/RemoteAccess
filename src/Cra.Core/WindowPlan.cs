@@ -44,7 +44,8 @@ public readonly record struct Sight(double Scale, double X, double Y)
 /// <summary>What a separate window on this computer should be like.</summary>
 /// <param name="Owner">The window it stays above, or 0.</param>
 /// <param name="Bounds">Where it goes. For a minimised one, where it goes when it is back.</param>
-public sealed record LocalWindow(uint Id, string Title, WindowKind Kind, uint Owner, Rect Bounds, bool Minimised);
+/// <param name="Scale">How large its picture is drawn: 1 is actual size.</param>
+public sealed record LocalWindow(uint Id, string Title, WindowKind Kind, uint Owner, Rect Bounds, double Scale, bool Minimised);
 
 /// <summary>
 /// Keeps separate windows on this computer in step with the far ones. It decides, and has no windows itself.
@@ -105,6 +106,15 @@ public sealed class WindowPlan(Func<Rect, Rect> screenNear)
         _activeOrder = order;
         if (back) (seat.Order, seat.Far) = (order, seat.Far with { State = seat.Open });
         List();
+    }
+
+    /// <summary>A minimised window is back, but perhaps not as the active one: Show Desktop brings back all of them.</summary>
+    public void Restored(uint id)
+    {
+        if (!_seats.TryGetValue(id, out var seat) || !seat.Minimised) return;
+        uint active = Active;
+        Activated(id);
+        if (active != id && _seats.TryGetValue(active, out var other) && !other.Minimised) Activated(active);
     }
 
     public void Minimised(uint id)
@@ -279,5 +289,5 @@ public sealed class WindowPlan(Func<Rect, Rect> screenNear)
     }
 
     void List() => Windows = [.. _far.Where(w => _seats[w.Id] is var s && !s.New && (w.Kind != WindowKind.Popup || !w.Bounds.Intersect(_desktop).IsEmpty))
-        .Select(w => _seats[w.Id]).Select(s => new LocalWindow(s.Far.Id, s.Far.Title, s.Far.Kind, _seats.TryGetValue(s.Far.Owner, out var o) && !o.New ? s.Far.Owner : 0, s.Here, s.Minimised))];
+        .Select(w => _seats[w.Id]).Select(s => new LocalWindow(s.Far.Id, s.Far.Title, s.Far.Kind, _seats.TryGetValue(s.Far.Owner, out var o) && !o.New ? s.Far.Owner : 0, s.Here, s.Sight.Scale, s.Minimised))];
 }
