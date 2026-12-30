@@ -395,3 +395,18 @@ own, both removed since. The installed `cra-host.exe` wasn't touched.
 **Not checked**
 - This mode over SSH, or by a person. Real taskbar buttons and previews.
 - Why the wheel's first turn is lost now and then. See the TODO.
+
+## 2026-12-31: separate windows over SSH
+
+Matthew said to put the new `cra-host.exe` on the desktop. It was built from `16c0c99`, copied beside the old one, compared, and swapped
+in while no host was running. The old one is still there as `cra-host.old.exe`. The console server wasn't touched.
+
+**Checked**, over real SSH, looking only: no mouse, keys or clipboard were sent, and only counts, kinds and sizes of windows were read.
+- Separate windows, one window, and one window with the library of the viewer from before: each got every window with its picture.
+  The first news came after 1.2 to 4.6 s, the slowest when the host had not run for a while.
+- The real viewer with `--separate`, in a hidden station here: it made a window for everything the host listed, minimised ones
+  included. It left out one that its program keeps parked off the screen, as it should.
+- The host ended by itself afterwards.
+
+**Not checked**
+- Mouse and keys in this mode over SSH. A person using it. Real taskbar buttons and previews.

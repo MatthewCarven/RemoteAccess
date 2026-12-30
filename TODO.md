@@ -49,7 +49,9 @@
    - [x] `OrdersCheck` on Matthew's desktop, with the real mouse and focus (2026-12-30). It found one fault and led to another; both fixed.
    - [ ] Now and then (3 of about 30 starts) the first turn of the wheel right after that test starts reaches no window. Never seen with a
      later one, nor in 250 turns made to provoke it. Reason unknown.
-   - [ ] Put the new `cra-host.exe` on the desktop. Needed for this mode only. Matthew's to say when.
+   - [x] The new `cra-host.exe` is on the desktop (2026-12-31), the one from before beside it as `cra-host.old.exe`. It answers over
+     SSH in this mode, in one window, and to the viewer from before.
+   - [ ] Delete `cra-host.old.exe` there once Matthew is happy with the new one.
    - [ ] Matthew to try it by hand: taskbar buttons and their previews, menus, dialogs, dragging, Start, a browser, a game or video.
    - [ ] Resize from here. The far window's own edges are mostly outside its picture, so there is almost nothing to take hold of.
    - [ ] Win+arrows and dragging to an edge here should fit the window to half of *this* screen.
