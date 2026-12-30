@@ -54,6 +54,7 @@ sealed unsafe class TestWindow : IDisposable
         switch (msg)
         {
             case 0x0205 when me?._tell is not null: me.OpenMenu(); return 0;    // WM_RBUTTONUP
+            case 0x0047 when me is { Slow: true }: Thread.Sleep(60); break;     // WM_WINDOWPOSCHANGED
             case 0x0010 when me?.Asks is { } asked: asked.Enabled = true; break; // WM_CLOSE: answered, so its window can be used again
             case 0x0113: Native.InvalidateRect(hwnd, 0, false); return 0;       // WM_TIMER
             case 0x0005: Native.InvalidateRect(hwnd, 0, false); return 0;       // WM_SIZE: lay out again, as real programs do
@@ -67,6 +68,9 @@ sealed unsafe class TestWindow : IDisposable
 
     /// <summary>The window that can't be used until this one, a dialog, is closed.</summary>
     public TestWindow? Asks { get; init; }
+
+    /// <summary>Takes its time after each change of its place, like a busy program.</summary>
+    public bool Slow { get; set; }
 
     void Tell(uint msg, nint w, nint l)
     {

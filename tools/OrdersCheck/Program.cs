@@ -218,6 +218,27 @@ static class Raise
         orders.Act(new(InputKind.Aim, 1));
         Check("one that is always on top by itself stays so", Pressed() && Desk.IsTopMost(top.Handle));
 
+        // Both halves of raising a window are requests to its program, which may take its time over the first.
+        Press(2, 300, 300);
+        LetGo();
+        low.Slow = true;
+        Press(1, 600, 400);
+        Thread.Sleep(200);
+        Check("a slow program's window stays on top once it has been pressed", Pressed() && At(600, 400) == low.Handle && Desk.IsTopMost(low.Handle));
+        LetGo();
+        orders.Act(new(InputKind.ReleaseAll));
+        Until(() => !Desk.IsTopMost(low.Handle));
+        low.Slow = false;
+
+        using (var question = new TestWindow("question", animate: false, owner: low) { Asks = low })
+        {
+            question.ShowAtTop(200, 200, 300, 150);
+            Check("a window is used itself", WindowOrders.Usable(low.Handle) == low.Handle);
+            low.Enabled = false;
+            Check("while it waits for a dialog, that is used instead, even if it never was the active one", WindowOrders.Usable(low.Handle) == question.Handle);
+        }
+        Check("and once that is answered, the window again", WindowOrders.Usable(low.Handle) == low.Handle);
+
         Press(2, 300, 300);
         LetGo();
         Press(4, 170, 160);

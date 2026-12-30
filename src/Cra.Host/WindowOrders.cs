@@ -69,12 +69,16 @@ public sealed unsafe class WindowOrders(Func<uint, nint> find, Action<InputEvent
     {
         if (_aim == 0 || IsUnderMouse()) return true;               // 0 for viewers that never aim
         if (!IsWindow(_aim)) return false;
-        bool stays = (GetWindowLongW(_aim, -20) & 8 /* WS_EX_TOPMOST */) != 0;
-        // Only the active program may raise a window, but any may put one above all others, and take that back.
+        bool IsAbove() => (GetWindowLongW(_aim, -20) & 8 /* WS_EX_TOPMOST */) != 0;
+        bool stays = IsAbove();
+        // Only the active program may raise a window, but any may put one above all others, and take that back. The window's own
+        // program does both, in its own time. What is under the mouse between the two may not be there when the click comes.
         Stack(_aim, TopMost);
-        if (!stays) Stack(_aim, NotTopMost);
-        if (Until(IsUnderMouse)) return true;
-        if (stays) return false;
+        if (stays) return Until(IsUnderMouse);
+        bool settled = Until(IsAbove);
+        Stack(_aim, NotTopMost);
+        if (!settled || !Until(() => !IsAbove())) return false;
+        if (IsUnderMouse()) return true;
         // Something that is always on top covers it, such as the taskbar. So this one has to be too, for as long as it's in use.
         Stack(_lifted = _aim, TopMost);
         return Until(IsUnderMouse);
@@ -104,8 +108,7 @@ public sealed unsafe class WindowOrders(Func<uint, nint> find, Action<InputEvent
             ShowWindowAsync(window, 9 /* SW_RESTORE */);
             Until(() => !IsIconic(window));
         }
-        // One that waits for an answer to its dialog can't be used. The dialog can.
-        nint front = IsWindowEnabled(window) ? window : GetLastActivePopup(window);
+        nint front = Usable(window);
         bool IsFront() => GetForegroundWindow() == front;
         if (IsFront()) return true;
         SetForegroundWindow(front);
@@ -121,6 +124,14 @@ public sealed unsafe class WindowOrders(Func<uint, nint> find, Action<InputEvent
         return Until(IsFront) || GetForegroundWindow() is var active and not 0 && GetAncestor(active, RootOwner) == GetAncestor(window, RootOwner);
     }
 
+    /// <summary>The window itself, or, if it waits for an answer to its dialog and can't be used, that dialog.</summary>
+    public static nint Usable(nint window)
+    {
+        if (IsWindowEnabled(window)) return window;
+        // The first way also finds the dialog of a dialog, but only one that has been active. The second finds any.
+        if (GetLastActivePopup(window) is var last && last != window && IsWindowEnabled(last)) return last;
+        return GetWindow(window, 6 /* GW_ENABLEDPOPUP */) is var popup and not 0 ? popup : window;
+    }
     static void Place(nint window, Rect to)
     {
         if (!IsWindow(window)) return;
@@ -179,6 +190,7 @@ public sealed unsafe class WindowOrders(Func<uint, nint> find, Action<InputEvent
     [DllImport("user32.dll")] static extern nint WindowFromPoint(Point at);
     [DllImport("user32.dll")] static extern nint GetAncestor(nint hwnd, uint which);
     [DllImport("user32.dll")] static extern nint GetLastActivePopup(nint hwnd);
+    [DllImport("user32.dll")] static extern nint GetWindow(nint hwnd, uint which);
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(nint hwnd, int how);
