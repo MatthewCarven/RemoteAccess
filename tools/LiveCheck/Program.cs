@@ -152,7 +152,8 @@ await using (var separate = new Link(separate: true))
     using var main = new TestWindow("cra live main", animate: false);
     using var dialog = new TestWindow("cra live dialog", animate: false, owner: main);
     using var list = new TestWindow("cra live list", animate: false, menuLike: true, owner: dialog);
-    foreach (var (window, at) in new[] { (main, 0), (dialog, 40), (list, 60) }) window.ShowAtBottom(spot.X + at, spot.Y + at, W - 2 * at, H - at);
+    using var overlay = new TestWindow("cra live overlay", animate: false, menuLike: true, clickThrough: true);
+    foreach (var (window, at) in new[] { (main, 0), (dialog, 40), (list, 60), (overlay, 80) }) window.ShowAtBottom(spot.X + at, spot.Y + at, W - 2 * at, H - at);
     var size = WindowList.Read(Environment.ProcessId).Find(w => w.Handle == main.Handle).Bounds;
     var token = new byte[Wire.TokenBytes];
     Random.Shared.NextBytes(token);

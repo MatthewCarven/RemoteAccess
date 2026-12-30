@@ -187,3 +187,38 @@ Between computers, SSH does the login and the encryption:
 - Reading the clipboard can hang on the program that owns it, so another thread does it and gets half a second.
 - Only a host started with `--behind-ssh` accepts any of this. Whoever gets that far has an SSH login, which can already
   run anything there. A viewer on the same computer can only look, or it would be moving its own mouse.
+
+## Windows: separate ones
+
+With `--separate`, each far window is a window of this computer.
+
+- **They have no frame here.** The far window's title bar and buttons are in its picture already. Windows still gives each one a
+  taskbar button, a live preview and a place in Alt+Tab. Each has its own taskbar identity, or they would share one button.
+- **What becomes a window.** The host says of each whether it is an ordinary window, a dialog, or something like a menu or tooltip. Dialogs
+  and menus belong to their window and stay above it. Menus never take the keyboard, and keep their see-through parts. The wallpaper
+  and the taskbar aren't sent at all.
+- **Place.** Each window keeps one fixed relation between far points and points here (`Sight` in `WindowPlan.cs`): a scale and an
+  offset. It stays the same while the window moves. So when someone drags the far title bar, the mouse's place over there
+  doesn't depend on where the window has got to here, and the drag can't feed on itself.
+- A new window starts as far along this screen as it is along the far desktop: at an edge there, at that edge here. Then all that shows
+  here is on the far desktop too. What hangs off the far desktop can't be clicked, wherever it is here.
+- **Orders.** Activate, place, minimise and close go to the host as orders, and each update says how many it has carried out. Until
+  the last order for a window is counted, what the host says about that window is old news and is ignored. What happens over
+  there is followed here, and following never gives an order. That leaves nothing for the two sides to chase each other with, and
+  needs no timers.
+- An order that can't be carried out is counted too, after 0.3 s, so a program that hangs doesn't hold up the others.
+- **Reaching the right window.** The order of the windows differs between the computers, so the viewer names the window that the
+  mouse is meant for. Before a press or a turn of the wheel, the host checks that this one is under the pointer, and brings it
+  to the top if not. If that fails, the press is dropped. It never goes to another window. Keys are dropped in the same way when
+  the window can't be made active.
+- Windows lets only the active program raise a window, but any program may put one above all others and take that back. Making one active
+  from the background works with Alt down, and an unassigned key keeps that Alt from opening a menu. A window under something
+  that is always on top, such as the far taskbar, is kept on top while it's in use.
+- **Closing** sends what the X in the corner sends. The window here goes when the far one does. Nothing is ever ended by force.
+- The viewer never takes the keyboard from another program here. The active window is followed only while one of these is active.
+- **Old and new.** A viewer that wants this greets the host with version 4. Everything else is as before, so an old viewer works with
+  a new host, and a new viewer with an old host as long as it shows one window.
+
+`ViewerCheck separate` tries all this with real windows here and a pretend host, and `LiveCheck` joins the real viewer to a real host.
+Both run in the hidden window station, which has no mouse, no keyboard and no taskbar. `OrdersCheck` tries the host's half with
+the real mouse and focus. It takes those over for some seconds, so `check.ps1` runs only the part of it that doesn't.

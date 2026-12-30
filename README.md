@@ -6,7 +6,7 @@ Remote access to Windows machines, in two halves:
   watches and types in an ordinary Windows Terminal tab. Works on this computer, and on others through SSH.
 - **Windows** (`cra-host`, `cra-view`): a remote desktop that sends each window's own picture, hidden parts included, so
   moving a window or bringing it to the front costs a few bytes. Look at this computer, or use another one through SSH
-  with your mouse and keyboard.
+  with your mouse and keyboard, in one window or with each of its windows as a window of yours.
 
 Build and test everything from PowerShell 7 with `.\check.ps1`. Add `-NoWindows` to skip the checks that open windows.
 
@@ -87,6 +87,20 @@ the mouse near an edge: the view goes that way, faster the closer you are.
 **Full screen.** Ctrl+Alt+Shift+Enter, or the same menu, fills the screen, and the same keys leave it again. While it's on, the
 Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc go to the other computer too. Ctrl+Alt+Del and Windows+L always stay here. Hold Ctrl+Alt if you
 forget the way out.
+
+**Separate windows.** With `--separate`, or "Separate windows" in the same menu, each window over there becomes a window here, among
+your own and with its own taskbar button. This is a first version, tried so far only by automatic checks.
+
+- Use them like the windows they show. Their title bars and buttons are the other computer's, and do what they do there.
+- Closing one here, from the taskbar for example, asks its program to close, as its X would. If it has a question first, that
+  comes up and the window stays.
+- They open at actual size. One that is too big for this screen is shrunk to fit. Ctrl+Alt+Enter makes the window itself small enough for
+  actual size, over there as well.
+- A small window in the corner stands for the connection. Its buttons open the other computer's Start menu, and go back to
+  one window. Close it to leave: everything over there stays open.
+- The wallpaper, the desktop icons and the other taskbar aren't shown. There is no good way yet to resize a window from here by its edges.
+- The other computer needs a `cra-host.exe` that knows this too. With an older one the viewer says that the versions are different,
+  and one window still works.
 
 The wallpaper and desktop icons come after the windows, from the top down. With a detailed 4K wallpaper that takes about 2 s.
 

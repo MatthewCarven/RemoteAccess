@@ -44,7 +44,20 @@
    - [ ] Matthew to try copy and paste by hand. Ctrl+V there with a real program was not tested, only the parts of it.
    - [ ] Copy pictures and files. Perhaps a way to send private text on purpose, such as a password.
    - [ ] Say so in the viewer when Windows refuses the input (lock screen, UAC, administrator windows).
-4. [ ] **Seamless mode**: each remote window as a real window on the viewer's desktop, with its own taskbar preview.
+4. [ ] **Separate windows**: each remote window as a real window on the viewer's desktop, with its own taskbar preview.
+   - [x] First version (2026-12-30): `cra-view --separate`, or the title bar's menu. Passes its automatic checks.
+   - [ ] Run `OrdersCheck` on a real desktop that nobody is using. Whether clicks, keys and the active window reach the right program
+     has never been tried outside a hidden window station, where there is no mouse or focus.
+   - [ ] Put the new `cra-host.exe` on the desktop. Needed for this mode only. Matthew's to say when.
+   - [ ] Matthew to try it by hand: taskbar buttons and their previews, menus, dialogs, dragging, Start, a browser, a game or video.
+   - [ ] Resize from here. The far window's own edges are mostly outside its picture, so there is almost nothing to take hold of.
+   - [ ] Win+arrows and dragging to an edge here should fit the window to half of *this* screen.
+   - [ ] Smoother moves: a dragged window follows the far one, so it lags by a round trip. The host could say when the mouse is on
+     a title bar, and the viewer move the window itself.
+   - [ ] A far desktop smaller than this screen limits where a dragged window can go.
+   - [ ] Windows that are always on top there aren't here. Far menus stay open when you go to a program of this computer.
+   - [ ] Dragging something from one far window to another. The order of the windows there may not be the one here.
+   - [ ] Store apps may show a plain icon. Two monitors here, or at different scales: untested.
 5. [ ] **Hidden windows cost less**: capture covered windows less often, and let the viewer say what it is showing.
 6. [ ] **Video**: a lossy codec for tiles that change many times a second. Check its patent position first.
 7. [ ] **Our own encryption and pairing**, for machines without SSH. TLS with each end's key pinned at pairing.

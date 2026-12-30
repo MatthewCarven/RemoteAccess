@@ -20,6 +20,7 @@ static class JoinedCheck
         _panel = new PanelForm(new(null, port, Convert.FromHexString(token), ViewOnly: false));
         _panel.Show();
         Check("each window gets one here, with its picture, to the last corner", Until(() => Whole(Find("cra live main"), width, height) && Find("cra live dialog")?.Picture is not null && Find("cra live list")?.Picture is not null));
+        Check("but something that is only drawn over others, as the taskbar and overlays are, gets none", Find("cra live overlay") is null);
         Check("which belong together as they do there", Find("cra live dialog")?.Owner == Find("cra live main") && Find("cra live list")?.Owner == Find("cra live dialog"));
         Check("and nothing can be done with them", Until(() => _panel.Status.Contains("view-only")));
         Console.WriteLine("ready");

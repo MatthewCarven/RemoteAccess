@@ -341,3 +341,34 @@ Matthew switched to actual size, then to full screen, and Ctrl+Alt+Enter did not
 **Checked**
 - A unit test with windows on every side of the view at every distance, and two windows beside the view in the viewer check. Both
   failed before the fix, the second in the same way Matthew saw. 131 unit tests and all the other checks pass.
+
+## 2026-12-30, later still: separate windows
+
+Matthew asked for separate windows, item 4 of the list, as a job of its own. It is on the branch `claude/separate-windows-06dcb4`.
+
+**Done**
+- `cra-view --separate`, or "Separate windows" in the title bar's menu: each window over there is a window here, with its picture, title,
+  icon and taskbar button. It comes, goes, moves and changes size with the far one. Dialogs and menus stay with their window.
+- Clicks, the wheel and keys go to the window they are meant for, also when another covers it over there. Moving, activating, minimising
+  and closing work from here. Closing asks the program, as its X does.
+- A small window stands for the connection, with the far Start menu and the way back to one window.
+- The host needs replacing for this mode. One window works between old and new in both directions.
+- How it works, and why, is in `docs/design.md`.
+
+**Found, and fixed**
+- When a window comes back from being minimised, Windows tells of its place before it says that it is back. Taken in that order,
+  the window was minimised again at once.
+- A window moved nearly off this screen by hand would have jumped back. Now only a change over there can make it do that.
+
+**Checked**
+- 160 unit tests, 29 more than before, and `check.ps1`: all passed, in 41 s.
+- `ViewerCheck separate`: 40 checks with real windows here and a pretend host.
+- `LiveCheck`: the real viewer with a real host and really captured windows, looking only, over the loopback address.
+- `OrdersCheck --raise`: 12 checks that a covered window comes to the top, and that a press is dropped if it can't.
+- Six faults put into copies of the code on purpose. Five were noticed. Nothing noticed the far taskbar becoming a window, so
+  `LiveCheck` now looks for that too.
+
+**Not checked**
+- Clicks, keys, drags and the active window with a real mouse and focus. `OrdersCheck` is made for that, and has only run in the
+  hidden station, where there are none.
+- This mode over SSH, with another computer, or by a person. Real taskbar buttons and previews.
